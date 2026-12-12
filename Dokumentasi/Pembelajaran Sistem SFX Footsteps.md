@@ -329,6 +329,39 @@ Fungsi `PlayFootstep` **sudah dibuat beserta parameter `bLeftFoot`**, tapi isi l
 Compile bersih; fungsi dipanggil manual lewat PIE untuk kaki kiri & kanan tanpa error
 (suara belum bisa diverifikasi otomatis — perlu didengar setelah Bagian G).
 
+### Debug: Detection Footstep On Surface
+
+`PlayFootstep` mengisi variabel **`LastFootstepSurfaceDebug`** (String):
+
+- Terdeteksi → `Gravel_PM / Gravel` (nama Phys Material / nama Surface Type)
+- Tidak terdeteksi (trace kosong / tanpa Phys Material) → `Default`
+
+**Arsitektur DebugPrinter (expandable):**
+
+```
+forDebugging_All            <- dipanggil timer 0.1 s
+ ├─ Set DebugTextAccumulator = ""
+ ├─ forDebugging_Locomotion      (append baris locomotion)
+ ├─ forDebugging_SFX_Footsteps   (append "Detection Footstep On Surface : ...")
+ └─ SetText(DebugTextRef, ToText(DebugTextAccumulator))
+```
+
+Menambah sistem baru cukup:
+1. Buat fungsi `forDebugging_<NamaSistem>` yang **append** ke `DebugTextAccumulator`.
+2. Tambahkan pemanggilannya di `forDebugging_All` (sebelum `SetText`).
+
+Semua sistem menulis ke satu string, dan layar hanya di-update **sekali** per 0,1 detik →
+hemat layout Slate dan ramah framerate.
+
+⚠️ Akses `PhysMat` dijaga dengan **Is Valid** sebelum `Get Surface Type`. Tanpa itu, saat trace
+tidak mengenai apa pun muncul warning *"Accessed None trying to read property ... PhysMat"*.
+Saat tidak valid, `LastFootstepSurfaceDebug` diisi `Default` dan suara dilewati.
+
+ℹ️ **Fallback suara**: karena map `Footsteps_PDA` tidak lagi punya key `SurfaceType_Default`,
+`PlayFootstep` memakai variabel **`DefaultFootstep`** milik `Footsteps_B_PDA`
+(sudah diisi 31 sound Gravel, volume 0.7). Tambahkan key baru di map atau ubah `DefaultFootstep`
+untuk mengganti suara default.
+
 ### Bagian G — Pasang Notify di Animasi
 
 ✅ **KERJAKAN (ulangi untuk tiap animasi):**
@@ -396,6 +429,7 @@ unreal.EditorAssetLibrary.save_asset(da.get_path_name())
 | Tidak ada suara, node getter "menggantung" | `Get FootstepData` tidak tersambung ke pin `Target` map, atau `Get SelectedSet` tidak tersambung ke `Break` | Sambungkan: `FootstepData → Target` map `Footsteps`, dan `Selected Set → FootstepsSet_Struct` pada `Break` |
 | Notify berbunyi di log tapi tidak ada suara | Exec `Function Entry` tidak tersambung ke node pertama yang impure (mis. `Line Trace`) | Sambungkan `Entry then → Line Trace execute` |
 | Warning "Attempted to access index 0 from array ... of length 0" | `Select` memilih Option kosong (urutan Option tertukar: bool false = Option 0) | Set `Option 0` = nilai fallback (`SurfaceType_Default`), `Option 1` = nilai spesifik |
+| Warning "Accessed None trying to read property ... PhysMat" | Trace tidak kena lantai / objek tanpa Physical Material, lalu `Get Surface Type` dibaca dari `None` | Tambahkan **Is Valid** (PhysMat) sebelum `Get Surface Type`; jalur invalid isi `Default` |
 | Suara selalu sama | Random tidak dipakai / array hanya 1 sound | Pastikan `Random Integer in Range` + `Get`; isi lebih banyak sound |
 | Suara dobel di satu langkah | Notify dobel di frame yang sama (animasi + montage) | Hapus salah satu; notify cukup di AnimSequence |
 | Bersuara saat melompat | Tidak ada cek jatuh | Tambah `Branch` dengan kondisi `NOT Is Falling` sebelum `PlayFootstep` |
@@ -433,3 +467,5 @@ unreal.EditorAssetLibrary.save_asset(da.get_path_name())
 | 2026-12-13 | Bagian F dikerjakan via MCP: `PlayFootstep` lengkap (Select Name socket → Line Trace → Surface Type → map Find + fallback SurfaceType_Default via Select → random sound/pitch → Play Sound at Location dengan Footsteps_SA/SC). Variabel `FootstepData` (default `Footsteps_PDA`) dan lokal `SelectedSet` ditambahkan. Compile bersih, uji panggil di PIE sukses. |
 | 2026-12-13 | Perbaikan: dua getter yang menggantung disambungkan — `FootstepData → Target` map `Footsteps` dan `Selected Set → FootstepsSet_Struct` pada `Break`. Compile bersih, uji panggil PIE (kiri/kanan) sukses. |
 | 2026-12-13 | Perbaikan saat uji walk: (a) `Entry then` disambungkan ke `Line Trace execute` (sebelumnya trace tidak pernah jalan), (b) urutan pin `Select` dibalik (`Option 0` = fallback default, `Option 1` = hasil spesifik) karena index bool false = Option 0. Setelah itu log PIE tidak lagi menampilkan warning array kosong; notify terbukti terpicu saat jalan. |
+| 2026-12-13 | Debug permukaan: variabel `LastFootstepSurfaceDebug` diisi `Nama_PM / Nama Surface` (atau `Default`). Guard **Is Valid** ditambahkan sebelum `Get Surface Type`. Phys Material Override lantai `Floor` dibiarkan **kosong (disengaja)** oleh pemilik proyek untuk membedakan kasus default; level tetap tersimpan. Saat override kosong, debug menampilkan `Default`. |
+| 2026-12-13 | DebugPrinter dirapikan: `forDebugging_Locomotion` kini hanya *append* ke `DebugTextAccumulator`; dibuat `forDebugging_SFX_Footsteps` dan manager `forDebugging_All` (timer 0.1 s memanggil manager, lalu satu kali `SetText`). Ditambahkan variabel `DefaultFootstep` di `Footsteps_B_PDA` + isi 31 sound Gravel (volume 0.7) sebagai fallback karena key `SurfaceType_Default` sudah dihapus dari map. Verifikasi PIE: teks debug memuat 5 baris tanpa warning. |
