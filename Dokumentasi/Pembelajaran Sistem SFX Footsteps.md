@@ -394,6 +394,8 @@ unreal.EditorAssetLibrary.save_asset(da.get_path_name())
 |---|---|---|
 | Tidak ada suara sama sekali | Notify tidak terpasang / cast gagal | Cek notify ada di animasi; `Get Owner` harus `MrVictim_BP_C` |
 | Tidak ada suara, node getter "menggantung" | `Get FootstepData` tidak tersambung ke pin `Target` map, atau `Get SelectedSet` tidak tersambung ke `Break` | Sambungkan: `FootstepData → Target` map `Footsteps`, dan `Selected Set → FootstepsSet_Struct` pada `Break` |
+| Notify berbunyi di log tapi tidak ada suara | Exec `Function Entry` tidak tersambung ke node pertama yang impure (mis. `Line Trace`) | Sambungkan `Entry then → Line Trace execute` |
+| Warning "Attempted to access index 0 from array ... of length 0" | `Select` memilih Option kosong (urutan Option tertukar: bool false = Option 0) | Set `Option 0` = nilai fallback (`SurfaceType_Default`), `Option 1` = nilai spesifik |
 | Suara selalu sama | Random tidak dipakai / array hanya 1 sound | Pastikan `Random Integer in Range` + `Get`; isi lebih banyak sound |
 | Suara dobel di satu langkah | Notify dobel di frame yang sama (animasi + montage) | Hapus salah satu; notify cukup di AnimSequence |
 | Bersuara saat melompat | Tidak ada cek jatuh | Tambah `Branch` dengan kondisi `NOT Is Falling` sebelum `PlayFootstep` |
@@ -430,3 +432,4 @@ unreal.EditorAssetLibrary.save_asset(da.get_path_name())
 | 2026-12-13 | Bagian E dikerjakan via MCP: `Footsteps_ANotify → Received_Notify → Cast → Play Footstep (bLeftFoot) → Return`. Fungsi `PlayFootstep(bLeftFoot)` dibuat di `MrVictim_BP_C` (isi masih kosong, lanjut Bagian F). Compile & save sukses. |
 | 2026-12-13 | Bagian F dikerjakan via MCP: `PlayFootstep` lengkap (Select Name socket → Line Trace → Surface Type → map Find + fallback SurfaceType_Default via Select → random sound/pitch → Play Sound at Location dengan Footsteps_SA/SC). Variabel `FootstepData` (default `Footsteps_PDA`) dan lokal `SelectedSet` ditambahkan. Compile bersih, uji panggil di PIE sukses. |
 | 2026-12-13 | Perbaikan: dua getter yang menggantung disambungkan — `FootstepData → Target` map `Footsteps` dan `Selected Set → FootstepsSet_Struct` pada `Break`. Compile bersih, uji panggil PIE (kiri/kanan) sukses. |
+| 2026-12-13 | Perbaikan saat uji walk: (a) `Entry then` disambungkan ke `Line Trace execute` (sebelumnya trace tidak pernah jalan), (b) urutan pin `Select` dibalik (`Option 0` = fallback default, `Option 1` = hasil spesifik) karena index bool false = Option 0. Setelah itu log PIE tidak lagi menampilkan warning array kosong; notify terbukti terpicu saat jalan. |
