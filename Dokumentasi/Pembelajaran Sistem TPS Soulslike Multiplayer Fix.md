@@ -583,6 +583,14 @@ di dalam fungsi dan lewat panggilan `BeginPlay`.
 
 #### D.7 Amankan Anim Notify
 
+> ✅ **Status implementasi (2026-12-14): sudah via MCP** di `Anim_Player_Rolling_ANotify`
+> (graph `Received_Notify`). Rantai sekarang:
+> `Received Notify → Branch (Has Authority, target ← Get Owner) → True → Cast MrVictim → StopRollSlide
+> → StopMovementImmediately → Set bCanChain = true → TryChainRoll → Return`; cabang `False` kosong.
+> `Switch Has Authority` diimplementasikan sebagai **`Branch` + `Has Authority`** (node macro itu tidak
+> diekspos MCP; hasilnya identik). `Branch (bRollQueued)` tidak ditambahkan karena `TryChainRoll`
+> sudah memiliki gerbang `bCanChain AND bRollQueued` di dalamnya.
+
 ✅ **KERJAKAN:**
 
 1. Buka `Anim_Player_Rolling_ANotify`.
@@ -601,6 +609,12 @@ di dalam fungsi dan lewat panggilan `BeginPlay`.
 🔍 **CEK:** Notify tidak lagi mengubah rem/kecepatan di jalur remote.
 
 #### D.8 Amankan `FinishRoll`
+
+> ✅ **Status implementasi (2026-12-14): sudah via MCP.** `Switch Has Authority` (macro
+> `ActorMacros.Switch Has Authority`) dipasang di awal `FinishRoll`; hanya pin **Authority** yang
+> masuk ke `Branch (Montage Is Playing?)`. Pin **Remote** kosong. Rantai akhir tetap
+> `IsRolling = false → GroundFriction 8 → BrakingDecelerationWalking 1800 → Stop Movement Immediately`,
+> dan timer `FinishRoll` tetap dipasang dari jalur server.
 
 ✅ **KERJAKAN:**
 
@@ -721,6 +735,8 @@ Setelah Fase A–E lolos:
 | 2026-12-14 | **D.3 + D.4** via MCP: `IA_Dodge → Branch Is Locally Controlled → SRV_RequestRoll` (`bMoving` dari `VSizeXY(GetVelocity) > 10`); event `SRV_RequestRoll` menjalankan rantai roll lama di server. Compile bersih. |
 | 2026-12-14 | **D.5** via MCP: kedua `Play Anim Montage` lokal diganti `MC_PlayRollMontage`; body Multicast memutar montage dengan `RollPlayRate`; durasi timer dihitung dari `Get Play Length ÷ RollPlayRate`. Rem, launch, dan timer tetap server-side. Compile bersih. |
 | 2026-12-14 | **D.6** via MCP: event `MC_ChainRollMontage` (`Multicast`, Reliable) dengan `Montage Jump to Section ("Default")`; `TryChainRoll` memanggilnya menggantikan jump lokal. Rem, launch, dan reset flag tetap server-side. Compile bersih. |
+| 2026-12-14 | **D.7** via MCP: `Anim_Player_Rolling_ANotify` kini memulai dengan `Branch (Has Authority)` dari `Get Owner`; hanya cabang Authority yang menjalankan `StopRollSlide`, `StopMovementImmediately`, `bCanChain = true`, dan `TryChainRoll`. Compile bersih. |
+| 2026-12-14 | **D.8** via MCP: `FinishRoll` dimulai dengan `Switch Has Authority`; hanya cabang Authority yang menjalankan cek montage, timer ulang, dan reset rem/kecepatan. Compile bersih. |
 
 ---
 
