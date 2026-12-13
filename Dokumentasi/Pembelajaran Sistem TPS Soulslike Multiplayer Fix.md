@@ -198,7 +198,7 @@ Artinya: perbaikan di `FIKIFOW_TPS_Souls_BP_PC` **otomatis diwarisi** oleh siste
 |---|---|---|
 | **`Is Locally Controlled`** (Pawn) untuk input & kamera | Di tiap mesin hanya ada satu pawn per pemain lokal; aman untuk host (server) maupun guest | Tanpa cek: mapping context terdaftar berkali-kali, kamera pawn remote tetap bekerja |
 | **`Is Local Controller`** (PlayerController) untuk input/UI dari sisi PC | Controller eksis di server dan client pemilik; pengecekan ini paling tepat saat logikanya menempel di PC | Memakai `Get Player Controller (0)` → di host selalu PC host, walau yang diproses pawn guest |
-| **`Event Possessed`, bukan `BeginPlay`** | `BeginPlay` bisa jalan **sebelum** pawn dipossess → `Get Controller` = `None` | Setup input di `BeginPlay` bisa gagal di client, atau berhasil acak tergantung urutan spawn |
+| **`Event Receive Restarted` (server + owning client), bukan `Possessed` atau `BeginPlay`** | `Possessed`/`Unpossessed` **hanya dipanggil di server**; `Restarted` dipanggil di server untuk semua pawn dan di owning client untuk pawn pemain. `BeginPlay` bisa jalan **sebelum** pawn dipossess → `Get Controller` = `None` | Setup input hanya di `BeginPlay` bisa gagal; setup hanya di `Possessed` membuat client tidak pernah dapat input dan kamera tidak aktif |
 | **`Get Controller` dari pawn** | Mengembalikan controller yang benar-benar memiliki pawn itu | `Get Player Controller (0)` mengambil pemain indeks 0, bukan pemilik pawn |
 | **`Switch Has Authority`** untuk roll/HP/rem/timer | Hanya server yang boleh memutuskan | Client mengubah nilai → desync & mudah dicurangi |
 | **Server RPC untuk dodge/serang/ready** | Client menyampaikan niat; server memvalidasi | Client memproses sendiri → hasil beda tiap layar |
@@ -360,21 +360,31 @@ Target: **Game thread < 30 ms** saat 2–4 pemain, dan tidak ada penambahan biay
 
 🔍 **CEK:** Kamu menemukan lokasi `Add Mapping Context` dan sumber Player Controller-nya.
 
-#### A.2 Pindahkan setup ke `Event Possessed`
+#### A.2 Pindahkan setup ke `Event Receive Restarted`
+
+> ⚠️ **Koreksi (2026-12-14, dari uji 2 pemain):** `Event Possessed` ternyata **hanya dipanggil di
+> server** (deskripsi engine: *"Only called on the server (or in standalone)"*). Karena itu client
+> tidak pernah menjalankan setup ini → kamera first-person dan tidak bisa bergerak. Event yang
+> benar adalah **`Event Receive Restarted`** (*"called on the server for all pawns and the owning
+> client for player pawns"*). Implementasi di proyek sudah memakai `ReceiveRestarted`.
 
 ✅ **KERJAKAN:**
 
 1. Putuskan kabel exec `BeginPlay → Add Mapping Context` (klik kanan kabel → **Break Link**).
-2. Klik kanan di area kosong → ketik `Possessed` → pilih **Event Possessed** (di beberapa versi berlabel `Event Possess`).
-3. Tambahkan **`Branch`** dan sambungkan: `Event Possessed → Branch`.
+2. Klik kanan di area kosong → ketik `Restarted` → pilih **Event Receive Restarted**
+   (jangan `Possessed`: event itu server-only).
+3. Tambahkan **`Branch`** dan sambungkan: `Event Receive Restarted → Branch`.
 4. Klik kanan → `Is Locally Controlled` → sambungkan ke pin **Condition**.
 5. Dari cabang **True**:
    - Klik kanan → `Get Controller` (dari Pawn / self) → tarik → ketik `Cast To PlayerController`.
    - Dari cast → `Get Enhanced Input Local Player Subsystem`.
-   - Dari subsystem → `Add Mapping Context` (`IMC_Default`, Priority `0`).
-6. Cabang **False** → biarkan kosong (pawn remote tidak butuh input).
+   - Dari subsystem → **`Remove Mapping Context`** (`IMC_Default`) lalu **`Add Mapping Context`**
+     (`IMC_Default`, Priority `0`). Remove dulu supaya tidak menumpuk saat repossess/respawn.
+6. Cabang **False** → `SetLocalVisuals(false)` (lihat Fase B); pawn remote tidak butuh input.
 
-🔍 **CEK:** `Add Mapping Context` sekarang hanya dijalankan lewat `Event Possessed` dan cabang `Is Locally Controlled = true`. Tidak ada lagi `Get Player Controller (0)`.
+🔍 **CEK:** Setup hanya dijalankan lewat `Event Receive Restarted` dan cabang
+`Is Locally Controlled = true`. Tidak ada lagi `Get Player Controller (0)`, dan tidak ada setup
+input di `BeginPlay`.
 
 #### A.3 Lepas context saat unpossessed
 
@@ -409,7 +419,7 @@ Target: **Game thread < 30 ms** saat 2–4 pemain, dan tidak ada penambahan biay
 
 1. Buka `MrVictim_BP_C` → panel **Components** → pilih **SpringArm** → Details → **Auto Activate** = **unchecked**.
 2. Pilih **Camera** → **Auto Activate** = **unchecked**.
-3. Di **Event Possessed** (lanjutan A.2), pada cabang **True** tambahkan:
+3. Di **Event Receive Restarted** (lanjutan A.2), pada cabang **True** tambahkan:
    - `SpringArm → Set Active(true)`
    - `Camera → Set Active(true)`
    - `Mesh → Set Cast Shadow(true)`
@@ -429,8 +439,9 @@ Fungsi SetLocalVisuals (bLocal)
 
 EventGraph
   BeginPlay   → (kosong)
-  Possessed   → Branch Is Locally Controlled?
-                  ├─ True  → SetLocalVisuals(true)  → Cast To PlayerController → setup input
+  Restarted   → Branch Is Locally Controlled?
+                  ├─ True  → SetLocalVisuals(true) → Cast To PlayerController
+                  │          → Remove Mapping Context → Add Mapping Context → init arm length
                   └─ False → SetLocalVisuals(false)
   Unpossessed → SetLocalVisuals(false)  → Cast To PlayerController → Remove Mapping Context
 ```
@@ -443,12 +454,17 @@ EventGraph
 | `Camera` | `bAutoActivate` | `false` |
 | `Mesh` | `CastShadow` | `false` |
 
-ℹ️ **Bug yang ditemukan dan kenapa `BeginPlay` dihapus:** `BeginPlay` bisa berjalan **setelah**
-`Possessed` untuk pawn host (pawn pemain di-spawn saat `StartPlay`, lalu `BeginPlay` baru
-didispatch). Akibatnya `SetLocalVisuals(false)` menimpa `SetLocalVisuals(true)` yang baru saja
-menyalakan SpringArm & Camera. Karena `SpringArm` default-nya nonaktif, kamera berhenti di
-kepala karakter → terlihat seperti **first person** walau `TargetArmLength` tetap 200.
-Logika sekarang tidak bergantung urutan: `BeginPlay` tidak menyentuh apa pun; `Possessed`
+ℹ️ **Bug yang ditemukan:** ada dua penyebab bertumpuk.
+1. **Di client**, `Event Possessed` tidak pernah dipanggil (server-only), sehingga kamera, arm
+   length, dan mapping context tidak pernah disiapkan → **first person dan tidak bisa bergerak**.
+   Perbaikannya: event diganti `Receive Restarted`, yang juga berjalan di owning client.
+2. **Di host**, `BeginPlay` bisa berjalan **setelah** `Restarted`/`Possessed` (pawn pemain
+   di-spawn saat `StartPlay`, lalu `BeginPlay` baru didispatch). Akibatnya
+   `SetLocalVisuals(false)` menimpa `SetLocalVisuals(true)` yang baru saja menyalakan SpringArm
+   & Camera. Karena `SpringArm` default-nya nonaktif, kamera berhenti di kepala karakter walau
+   `TargetArmLength` tetap 200. Perbaikannya: panggilan di `BeginPlay` dihapus.
+
+Logika sekarang tidak bergantung urutan: `BeginPlay` tidak menyentuh apa pun; `Restarted`
 menangani `true`/`false`, dan `Unpossessed` mematikan. Komponen default dibuat nonaktif agar
 pawn remote tetap hemat tanpa bergantung pada `BeginPlay`.
 
@@ -774,7 +790,8 @@ Setelah Fase A–E lolos:
 | 2026-12-14 | **D.8** via MCP: `FinishRoll` dimulai dengan `Switch Has Authority`; hanya cabang Authority yang menjalankan cek montage, timer ulang, dan reset rem/kecepatan. Compile bersih. |
 | 2026-12-14 | **D.9** via MCP: audit sisa panggilan lokal. Montage lompat (`OnJumped`/`OnLanded`) dipindah ke `MC_PlayJumpMontage` (Multicast) lewat `Branch (Has Authority)`; rantai `Delay → IsRecovering` tetap lokal via `Sequence`. Rem/launch/timer roll terverifikasi hanya di jalur server. Compile bersih. |
 | 2026-12-14 | **D.1** diverifikasi via MCP: `IsRolling` sudah `Replicated`. Tidak ada perubahan graph; compile bersih. Fase D selesai. |
-| 2026-12-14 | **Perbaikan bug kamera first-person:** panggilan `SetLocalVisuals(false)` di `BeginPlay` dihapus (bisa berjalan setelah `Possessed`), cabang `False` di `Possessed` diisi `SetLocalVisuals(false)`, dan default komponen `Camera.bAutoActivate`/`Mesh.CastShadow` diset `false`. Compile bersih. |
+| 2026-12-14 | **Perbaikan bug kamera first-person (host):** panggilan `SetLocalVisuals(false)` di `BeginPlay` dihapus (bisa berjalan setelah `Restarted`/`Possessed`), cabang `False` diisi `SetLocalVisuals(false)`, dan default komponen `Camera.bAutoActivate`/`Mesh.CastShadow` diset `false`. Compile bersih. |
+| 2026-12-14 | **Perbaikan client tidak bisa gerak / first person:** `Event Possessed` terbukti server-only, jadi event diganti **`Receive Restarted`** (server + owning client). Sebelum `Add Mapping Context` ditambahkan `Remove Mapping Context` agar tidak menumpuk saat repossess. Compile bersih. |
 
 ---
 
