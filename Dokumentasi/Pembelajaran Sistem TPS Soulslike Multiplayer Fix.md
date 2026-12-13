@@ -484,6 +484,11 @@ di dalam fungsi dan lewat panggilan `BeginPlay`.
 
 #### D.2 Buat dua custom event jaringan
 
+> ✅ **Status implementasi (2026-12-14): sudah dibuat via MCP** di `MrVictim_BP_C`:
+> `SRV_RequestRoll` (Replicates = `Run on Server`, Reliable, parameter `bMoving` Boolean) dan
+> `MC_PlayRollMontage` (Replicates = `Net Multicast`/`Multicast`, Reliable, parameter `Montage`
+> Anim Montage Object Reference). Isi graph menyusul di D.3–D.8.
+
 ✅ **KERJAKAN:**
 
 1. Klik kanan di graph → ketik `Add Custom Event` → buat event **`SRV_RequestRoll`**.
@@ -497,6 +502,11 @@ di dalam fungsi dan lewat panggilan `BeginPlay`.
 
 #### D.3 Ubah `IA_Dodge` agar mengirim niat
 
+> ✅ **Status implementasi (2026-12-14): sudah via MCP.** `IA_Dodge → Triggered` sekarang masuk ke
+> `Branch (Is Locally Controlled)` lalu memanggil `SRV_RequestRoll`. `bMoving` diambil dari
+> perbandingan yang sudah ada: `VSizeXY(GetVelocity) > 10` (sama dengan ambang pemilihan montage
+> roll vs dodge-diam, jadi tidak ada angka duplikat).
+
 ✅ **KERJAKAN:**
 
 1. Pada `IA_Dodge → Triggered`, hapus sambungan langsung ke logika roll lama.
@@ -507,6 +517,12 @@ di dalam fungsi dan lewat panggilan `BeginPlay`.
 🔍 **CEK:** Menekan dodge di client tidak lagi memanggil `StartRoll` langsung.
 
 #### D.4 Isi `SRV_RequestRoll` (server)
+
+> ✅ **Status implementasi (2026-12-14): sudah via MCP.** `SRV_RequestRoll` sekarang menyambung ke
+> rantai lama `Branch IsRolling?` (yang sebelumnya dijalankan langsung dari `IA_Dodge`). Rantai itu
+> **tidak diduplikasi**; eksekusinya hanya dipindah ke event server, sehingga buffer
+> (`bRollQueued`), `TryChainRoll`, pemilihan montage, `Launch Character`, rem, dan timer semuanya
+> berjalan di server. Montage masih diputar di server saja sampai D.5.
 
 ✅ **KERJAKAN:**
 
@@ -523,6 +539,16 @@ di dalam fungsi dan lewat panggilan `BeginPlay`.
 
 #### D.5 Ubah `StartRoll` agar server-authoritative
 
+> ✅ **Status implementasi (2026-12-14): sudah via MCP.** Di proyek ini logika start roll
+> masih inline di `EventGraph` (tidak ada fungsi `StartRoll`), jadi yang diubah adalah rantai itu:
+> kedua `Play Anim Montage` lokal diganti panggilan **`MC_PlayRollMontage`** (montage roll dan
+> montage dodge-diam), sementara `GroundFriction`, `BrakingDecelerationWalking`,
+> `Launch Character`, `LastLaunchVelocity`, dan timer tetap di jalur server.
+> `MC_PlayRollMontage` diisi `Play Anim Montage (Montage, InPlayRate = RollPlayRate)`.
+> Karena Multicast tidak punya nilai balik, durasi timer sekarang dihitung dari
+> **`Get Play Length`(montage) ÷ `RollPlayRate`**. `bCanChain` dan `bRollQueued` sudah di-set
+> `false` di awal roll (sudah ada sebelumnya, tidak perlu ditambah).
+
 ✅ **KERJAKAN:**
 
 1. Buka fungsi `StartRoll`.
@@ -538,6 +564,13 @@ di dalam fungsi dan lewat panggilan `BeginPlay`.
 🔍 **CEK:** Tidak ada lagi `Play Anim Montage` langsung di `StartRoll`.
 
 #### D.6 Ubah `TryChainRoll`
+
+> ✅ **Status implementasi (2026-12-14): sudah via MCP.** Dibuat event **`MC_ChainRollMontage`**
+> (`Multicast`, Reliable) yang isinya `Get Mesh → Get Anim Instance → Montage Jump to Section
+> ("Default")`. Di `TryChainRoll`, `Montage Jump to Section` lokal diganti panggilan
+> `MC_ChainRollMontage`. `Set GroundFriction 0`, `Set BrakingDecelerationWalking 0`, dan
+> `Launch Character (LastLaunchVelocity)` tetap di jalur server. `bRollQueued` dan `bCanChain`
+> sudah di-reset `false` sebelum chain.
 
 ✅ **KERJAKAN:**
 
@@ -684,6 +717,10 @@ Setelah Fase A–E lolos:
 | 2026-12-14 | Dokumen dibuat. Berisi panduan perbaikan multiplayer untuk `FIKIFOW_TPS_Soulslike` sebelum melanjutkan co-op 2.8. |
 | 2026-12-14 | Dikerjakan via Unreal MCP di `MrVictim_BP_C`: **A.2** (`Add Mapping Context` dipindah ke `Event Possessed` + `Is Locally Controlled`, `Get Player Controller (0)` dihapus), **A.3** (`Remove Mapping Context` di `Event Unpossessed` lewat `Old Controller` + `Is Local Controller`), **A.4** (`FIKIFOW_TPS_Souls_BP_PC` diperiksa: `BeginPlay` kosong, tidak ada setup input/UI), **Fase B** (fungsi `SetLocalVisuals`: SpringArm/Camera aktif dan shadow hanya untuk pemain lokal; dipanggil di `BeginPlay`, `Possessed`, `Unpossessed`). Compile bersih. Belum diuji PIE dan belum disimpan ke disk. |
 | 2026-12-14 | **Fase C** diperiksa via MCP: `IA_Jump` → validasi → `Jump`; tidak ada montage lompat sehingga tidak perlu Multicast; ditambahkan `Completed → Stop Jumping`; `Auto Possess Player` = `Disabled`. Compile bersih. |
+| 2026-12-14 | **D.2** dibuat via MCP: `SRV_RequestRoll` (`RunOnServer`, Reliable, `bMoving` Boolean) dan `MC_PlayRollMontage` (`Multicast`, Reliable, `Montage` AnimMontage). Compile bersih. |
+| 2026-12-14 | **D.3 + D.4** via MCP: `IA_Dodge → Branch Is Locally Controlled → SRV_RequestRoll` (`bMoving` dari `VSizeXY(GetVelocity) > 10`); event `SRV_RequestRoll` menjalankan rantai roll lama di server. Compile bersih. |
+| 2026-12-14 | **D.5** via MCP: kedua `Play Anim Montage` lokal diganti `MC_PlayRollMontage`; body Multicast memutar montage dengan `RollPlayRate`; durasi timer dihitung dari `Get Play Length ÷ RollPlayRate`. Rem, launch, dan timer tetap server-side. Compile bersih. |
+| 2026-12-14 | **D.6** via MCP: event `MC_ChainRollMontage` (`Multicast`, Reliable) dengan `Montage Jump to Section ("Default")`; `TryChainRoll` memanggilnya menggantikan jump lokal. Rem, launch, dan reset flag tetap server-side. Compile bersih. |
 
 ---
 
