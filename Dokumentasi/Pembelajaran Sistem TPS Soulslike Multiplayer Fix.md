@@ -419,7 +419,7 @@ Target: **Game thread < 30 ms** saat 2–4 pemain, dan tidak ada penambahan biay
    - `Mesh → Set Cast Shadow(false)`
 5. Di **Event Unpossessed**, matikan kembali SpringArm & Camera.
 
-**Implementasi aktual (yang terpasang):**
+**Implementasi aktual (yang terpasang, diperbaiki 2026-12-14):**
 
 ```
 Fungsi SetLocalVisuals (bLocal)
@@ -428,17 +428,29 @@ Fungsi SetLocalVisuals (bLocal)
     └─ False → SpringArm Set Active(false) → Camera Set Active(false) → Mesh Set Cast Shadow(false)
 
 EventGraph
-  BeginPlay   → SetLocalVisuals(false)   <- menutupi kasus "pawn remote"
+  BeginPlay   → (kosong)
   Possessed   → Branch Is Locally Controlled?
                   ├─ True  → SetLocalVisuals(true)  → Cast To PlayerController → setup input
-                  └─ False → (kosong: sudah dimatikan oleh BeginPlay)
+                  └─ False → SetLocalVisuals(false)
   Unpossessed → SetLocalVisuals(false)  → Cast To PlayerController → Remove Mapping Context
 ```
 
-ℹ️ **Kenapa cabang False di `Possessed` dibiarkan kosong?** Karena `BeginPlay` sudah menjalankan
-`SetLocalVisuals(false)` untuk semua pawn di semua mesin. Pawn remote tidak pernah possessed secara
-lokal, jadi nilainya tetap mati. Langkah 4 di versi manual tetap tercapai lewat cabang `False`
-di dalam fungsi dan lewat panggilan `BeginPlay`.
+**Class defaults komponen (diset via MCP):**
+
+| Komponen | Properti | Nilai |
+|---|---|---|
+| `SpringArm` | `bAutoActivate` | `false` (sudah dari awal) |
+| `Camera` | `bAutoActivate` | `false` |
+| `Mesh` | `CastShadow` | `false` |
+
+ℹ️ **Bug yang ditemukan dan kenapa `BeginPlay` dihapus:** `BeginPlay` bisa berjalan **setelah**
+`Possessed` untuk pawn host (pawn pemain di-spawn saat `StartPlay`, lalu `BeginPlay` baru
+didispatch). Akibatnya `SetLocalVisuals(false)` menimpa `SetLocalVisuals(true)` yang baru saja
+menyalakan SpringArm & Camera. Karena `SpringArm` default-nya nonaktif, kamera berhenti di
+kepala karakter → terlihat seperti **first person** walau `TargetArmLength` tetap 200.
+Logika sekarang tidak bergantung urutan: `BeginPlay` tidak menyentuh apa pun; `Possessed`
+menangani `true`/`false`, dan `Unpossessed` mematikan. Komponen default dibuat nonaktif agar
+pawn remote tetap hemat tanpa bergantung pada `BeginPlay`.
 
 🔍 **CEK (uji nanti di PIE 2 pemain):** Di layar host, pawn guest tidak punya kamera aktif; di layar guest, pawn host tidak punya kamera aktif. Kamu tetap melihat karakter lain (mesh tetap dirender), hanya kamera/shadow-nya yang mati.
 
@@ -473,6 +485,11 @@ di dalam fungsi dan lewat panggilan `BeginPlay`.
 > ℹ️ Kerjakan berurutan. Compile & uji di tiap sub-fase kecil.
 
 #### D.1 Jadikan `IsRolling` direplikasi
+
+> ✅ **Status implementasi (2026-12-14): sudah terpenuhi.** Dicek via MCP:
+> `Get Variable Replication (IsRolling)` = **`Replicated`**. Tidak ada perubahan graph yang
+> diperlukan; Blueprint tetap di-compile ulang dan bersih. `bRollQueued`, `bCanChain`,
+> `LastLaunchVelocity`, dan `RollTimerHandle` tetap **tidak** direplikasi (state server-only).
 
 ✅ **KERJAKAN:**
 
@@ -627,6 +644,24 @@ di dalam fungsi dan lewat panggilan `BeginPlay`.
 
 #### D.9 Cari sisa panggilan lokal
 
+> ✅ **Status implementasi (2026-12-14): sudah di-audit via MCP.** Hasil audit:
+>
+> | Lokasi | Node | Status |
+> |---|---|---|
+> | `EventGraph` rantai roll | `Launch Character`, `LastLaunchVelocity`, `GroundFriction`, `Braking` | ✅ hanya terjangkau dari `SRV_RequestRoll` (server) |
+> | `EventGraph` `MC_PlayRollMontage` / `MC_ChainRollMontage` | `Play Anim Montage`, `Montage Jump to Section` | ✅ sengaja: visual Multicast, bukan gameplay |
+> | `EventGraph` `MC_PlayJumpMontage` (baru) | `Play Anim Montage` montage lompat | ✅ visual Multicast |
+> | `EventGraph` `OnJumped` / `OnLanded` | `Play Anim Montage` montage lompat | ⚠️ **diperbaiki**: diganti `Branch (Has Authority) → MC_PlayJumpMontage`; rantai `Delay → IsRecovering = false` tetap lokal lewat `Sequence` |
+> | `TryChainRoll` | `Launch Character`, `GroundFriction`, `Braking` | ✅ dipanggil dari rantai server dan notify yang sudah Authority-gated |
+> | `FinishRoll` | `GroundFriction`, `Braking`, `StopMovementImmediately` | ✅ sudah di belakang `Switch Has Authority` (D.8) |
+> | `StopRollSlide` | `GroundFriction`, `Braking` | ✅ pemanggilnya hanya notify (Authority) |
+> | `PlayFootstep` | SFX | ✅ sengaja lokal (kosmetik) |
+>
+> Temuan penting: montage lompat (`Anim_Player_Mulai_Lompat_AM` dan `Anim_Player_Akhir_Lompat_AM`)
+> sebelumnya hanya diputar di mesin pemilik. Sekarang diputar lewat `MC_PlayJumpMontage` dari server.
+> Saat menyambung `StopMovementImmediately` ke dua tujuan, dipakai **`Sequence`** karena satu pin
+> exec output hanya boleh punya satu sambungan.
+
 ✅ **KERJAKAN:**
 
 1. Di `MrVictim_BP_C`, cari semua node:
@@ -737,6 +772,9 @@ Setelah Fase A–E lolos:
 | 2026-12-14 | **D.6** via MCP: event `MC_ChainRollMontage` (`Multicast`, Reliable) dengan `Montage Jump to Section ("Default")`; `TryChainRoll` memanggilnya menggantikan jump lokal. Rem, launch, dan reset flag tetap server-side. Compile bersih. |
 | 2026-12-14 | **D.7** via MCP: `Anim_Player_Rolling_ANotify` kini memulai dengan `Branch (Has Authority)` dari `Get Owner`; hanya cabang Authority yang menjalankan `StopRollSlide`, `StopMovementImmediately`, `bCanChain = true`, dan `TryChainRoll`. Compile bersih. |
 | 2026-12-14 | **D.8** via MCP: `FinishRoll` dimulai dengan `Switch Has Authority`; hanya cabang Authority yang menjalankan cek montage, timer ulang, dan reset rem/kecepatan. Compile bersih. |
+| 2026-12-14 | **D.9** via MCP: audit sisa panggilan lokal. Montage lompat (`OnJumped`/`OnLanded`) dipindah ke `MC_PlayJumpMontage` (Multicast) lewat `Branch (Has Authority)`; rantai `Delay → IsRecovering` tetap lokal via `Sequence`. Rem/launch/timer roll terverifikasi hanya di jalur server. Compile bersih. |
+| 2026-12-14 | **D.1** diverifikasi via MCP: `IsRolling` sudah `Replicated`. Tidak ada perubahan graph; compile bersih. Fase D selesai. |
+| 2026-12-14 | **Perbaikan bug kamera first-person:** panggilan `SetLocalVisuals(false)` di `BeginPlay` dihapus (bisa berjalan setelah `Possessed`), cabang `False` di `Possessed` diisi `SetLocalVisuals(false)`, dan default komponen `Camera.bAutoActivate`/`Mesh.CastShadow` diset `false`. Compile bersih. |
 
 ---
 
