@@ -83,6 +83,7 @@ client. Client mengirim *niat* (input); server memutuskan hasilnya.
 ```
 /Game/Systems/FIKIFOW_OnlineCoop_SoulsLike/
 ├── BP_Coop_GameMode        (child BP_GM_Souls — set GameState/PlayerState, max player)
+├── BP_Coop_PlayerController(child FIKIFOW_TPS_Souls_BP_PC — tempat komponen ready)
 ├── BP_Coop_GameState       (jumlah pemain, ready gate, state dunia)
 ├── BP_Coop_PlayerState     (nama, souls, bReady, bonfire terakhir)
 ├── BPAC_CoopReady          (komponen di PlayerController: RPC set ready)
@@ -90,11 +91,13 @@ client. Client mengirim *niat* (input); server memutuskan hasilnya.
 ├── WBP_Coop_Menu           (Solo / Host / Join / IP)
 ├── WBP_Coop_Row            (satu baris hasil pencarian sesi)
 ├── WBP_Coop_Waiting        (Waiting for other player X/Y)
-├── E_CoopGateState         (Enum: Closed / Counting / Open)
+├── CoopGateState_B_E       (Enum: Closed / Counting / Open)
+├── CoopRules_B_S           (Struct baris CoopRules_DT)
+├── EnemyScalingRow_B_S     (Struct baris EnemyScaling_DT)
 ├── SG_Character            (SaveGame: level, souls, inventory, equipment)
 ├── SG_World                (SaveGame: cerita, boss, bonfire, event flags)
-├── DT_CoopRules            (MaxPlayers, TargetPartySize, opsi save)
-└── DT_EnemyScaling         (multiplier HP per jumlah pemain: P1..P7)
+├── CoopRules_DT            (MaxPlayers, TargetPartySize, opsi save)
+└── EnemyScaling_DT         (multiplier HP per jumlah pemain: P1..P7)
 ```
 
 ℹ️ `SG_` = SaveGame (Blueprint turunan kelas `SaveGame`). Kalau mau lebih ketat
@@ -102,6 +105,12 @@ mengikuti AGENTS.md, tambahkan `SG_` ke tabel prefix di dokumen itu.
 
 Nama mengikuti standar proyek (AGENTS.md): `BP_` actor, `BPAC_` komponen, `WBP_` widget,
 `DT_` Data Table.
+
+ℹ️ Untuk aset data, kamu kini memakai **konvensi suffix** (tipe di belakang nama):
+`CoopGateState_B_E` (Enum), `CoopRules_B_S` / `EnemyScalingRow_B_S` (Struct),
+`CoopRules_DT` / `EnemyScaling_DT` (Data Table). Itu pilihan pemilik proyek; dokumen ini
+mengikutinya. Aset lain (`BP_`, `WBP_`, `SG_`) belum di-rename ke pola suffix.
+`EnemyScaling_DT` mengikuti pola; kalau nama finalmu berbeda, rename dan samakan.
 
 ### 0.4 Ruang lingkup
 
@@ -355,7 +364,7 @@ menu.
 | HP & stamina pemain | Actor Component di pawn (`BPAC_Health`) | Ya + RepNotify | Nilai milik pemain, server wasit |
 | Nama, souls, `bReady`, bonfire terakhir | `PlayerState` | Ya | Bertahan saat pawn mati/respawn |
 | Jumlah pemain, ready count, gate state | `GameState` | Ya | Data dunia bersama |
-| Aturan game (max player, scaling) | `GameMode` + `DT_CoopRules` | Server saja | Client tidak punya GameMode |
+| Aturan game (max player, scaling) | `GameMode` + `CoopRules_DT` | Server saja | Client tidak punya GameMode |
 | Pilihan menu / info sesi / status save | `GameInstance` | Tidak (per mesin) | Bertahan saat pindah level |
 | Data suara, stats senjata, multiplier HP | Data Asset / Data Table | Tidak dikirim | Read-only, sama di semua build |
 | Save karakter | `SG_Character` (SaveGame lokal) | Tidak | Ditulis pemain itu sendiri |
@@ -518,7 +527,7 @@ HP Boss   = BaseHP × (1 + 1,00 × (N - 1))
 | 7 | 220% | 700% |
 
 ℹ️ Angka ini **hanya HP**. Damage musuh tidak berubah. Kalau nanti terasa terlalu
-mudah/susah, ubah di `DT_EnemyScaling` — **jangan** hardcode di graph.
+mudah/susah, ubah di `EnemyScaling_DT` — **jangan** hardcode di graph.
 
 #### Aturan implementasi
 
@@ -591,7 +600,7 @@ Teks menyesuaikan jumlah pemain di sesi: main berempat → `1/4`; bertujuh → `
 
 - `BP_Coop_PlayerState.bReady` (Bool, Replicated).
 - `BP_Coop_GameState.ReadyCount`, `TotalCount`, `GateState`
-  (Enum `E_CoopGateState`: `Closed`, `Counting`, `Open`), semua Replicated + RepNotify.
+  (Enum `CoopGateState_B_E`: `Closed`, `Counting`, `Open`), semua Replicated + RepNotify.
 - `WBP_Coop_Waiting`: bind ke dispatcher GameState →
   `Waiting for other player {ReadyCount}/{TotalCount}`.
 - `BP_Coop_Gate`: trigger + RPC + buka collision + VFX multicast.
@@ -610,7 +619,7 @@ Teks menyesuaikan jumlah pemain di sesi: main berempat → `1/4`; bertujuh → `
 | **`ReplicatedUsing` + Dispatcher** untuk UI | UI update saat berubah, tanpa polling | Tick/polling: boros dan telat |
 | **Server RPC untuk aksi** (serang, dodge, ready) | Server memvalidasi; hasil konsisten | Aksi diproses lokal: hasil beda tiap layar |
 | **Multicast hanya untuk efek** | Terlihat semua tanpa paket tiap frame | Multicast tiap frame: bandwidth & CPU terbuang |
-| **Scaling lewat `DT_EnemyScaling`** | Angka bisa diubah tanpa compile; aturan proyek data-driven | Hardcode 1,2 / 2,0: tiap tuning harus edit graph |
+| **Scaling lewat `EnemyScaling_DT`** | Angka bisa diubah tanpa compile; aturan proyek data-driven | Hardcode 1,2 / 2,0: tiap tuning harus edit graph |
 | **Scaling di encounter, bukan BeginPlay** | Pemain sudah join saat angka dihitung | BeginPlay: scaling terkunci di 100% |
 | **Gate di `GameState` + server RPC** | Semua client melihat hitungan sama; server yang membuka | Gate lokal per client: ada yang masuk duluan |
 | **Tanpa `Event Tick`** | Hemat CPU 4-core; tidak ×7 mesin | Tick: Game thread naik, FPS turun |
@@ -698,8 +707,8 @@ Client klik kiri
 ```
 Musuh diaktifkan (pemain masuk area / aggro pertama) DI SERVER
   ├─ N = GameState.TotalCount (server)
-  ├─ Row = Get Data Table Row (DT_EnemyScaling, "P" + N)
-  ├─ Mult = bIsBoss ? Row.BossMultiplier : Row.NormalMultiplier
+  ├─ Row = Get Data Table Row (EnemyScaling_DT, "P" + N)
+  ├─ Mult = bIsBoss ? Row.BossEnemies_HP_Multiplier : Row.OrdinaryEnemies_HP_Multiplier
   ├─ MaxHealth = Round(BaseHealth × Mult)
   └─ Health = MaxHealth  → replikasi ke client
 ```
@@ -962,35 +971,513 @@ for: NULL`.
 ℹ️ `bUseOnlineServicesV2=false` penting: node `Create Session` / `Find Sessions` memakai
 antarmuka lama. Kalau V2 aktif, node bisa gagal tanpa pesan jelas.
 
-### Fase 2 — Buat aset co-op
+### Fase 2 — Buat aset co-op (step by step)
+
+> ℹ️ Fase ini **hanya membuat aset kosong** (nama, parent class, variabel). Logika graph
+> diisi di Fase 3, 5, 6, dan 8. Kerjakan berurutan karena beberapa aset saling bergantung.
+
+#### 2.0 Dulu pahami: "Parent Class" itu apa?
+
+Di Unreal, **Blueprint = Class**. Setiap Blueprint mewarisi (inherit) dari class lain
+yang disebut **Parent Class**. Contoh:
+
+```
+Actor                         (class bawaan engine)
+ └─ BP_Coop_Gate              (warisan Actor → bisa ditaruh di level)
+
+PlayerState                   (class bawaan engine)
+ └─ BP_Coop_PlayerState       (warisan PlayerState → data per pemain)
+
+BP_GM_Souls                   (GameMode proyekmu)
+ └─ BP_Coop_GameMode          (warisan BP_GM_Souls → semua setting proyek ikut)
+```
+
+Saat klik kanan → **Blueprint Class**, muncul jendela **Pick Parent Class**
+(seperti di screenshot-mu):
+
+| Bagian jendela | Fungsi |
+|---|---|
+| **COMMON** (atas) | Pintasan class yang sering dipakai: `Actor`, `Pawn`, `Character`, `Player Controller`, `Game Mode Base`, `Actor Component`, `Scene Component` |
+| **ALL CLASSES** (bawah) | Daftar **semua** class (±1.484 item). Di sinilah class seperti `PlayerState`, `GameStateBase`, `SaveGame`, `UserWidget`, atau Blueprint-mu sendiri (`BP_GM_Souls`) dicari |
+| **Search** | Ketik nama class. Ini cara tercepat; jangan scroll manual |
+
+⚠️ **Jebakan pemula:** mencari `PlayerState` di daftar COMMON lalu tidak menemukannya.
+`PlayerState` **hanya ada di ALL CLASSES** → ketik di search.
+
+#### Ringkasan aset yang akan dibuat
+
+| Aset | Parent Class | Cari di | Fungsi singkat |
+|---|---|---|---|
+| `CoopGateState_B_E` | (Enum, bukan Blueprint) | — | Status gate: Closed/Counting/Open |
+| `CoopRules_B_S` | (Struct) | — | Satu baris `CoopRules_DT` |
+| `EnemyScalingRow_B_S` | (Struct) | — | Satu baris `EnemyScaling_DT` |
+| `CoopRules_DT` | (Data Table) | — | Max player, target party |
+| `EnemyScaling_DT` | (Data Table) | — | Multiplier HP P1..P7 |
+| `BP_Coop_PlayerState` | `PlayerState` | ALL CLASSES | Data per pemain (nama, souls, ready) |
+| `BP_Coop_GameState` | `GameStateBase` | ALL CLASSES | Data dunia (jumlah pemain, ready) |
+| `BPAC_CoopReady` | `ActorComponent` | COMMON | RPC set ready dari client ke server |
+| `BP_Coop_PlayerController` | `FIKIFOW_TPS_Souls_BP_PC` | ALL CLASSES | Menampung komponen ready |
+| `BP_Coop_GameMode` | `BP_GM_Souls` | ALL CLASSES | Menentukan class di atas dipakai |
+| `BP_Coop_Gate` | `Actor` | COMMON | Portal / kabut boss |
+| `WBP_Coop_Menu` | `UserWidget` | ALL CLASSES (atau menu Widget Blueprint) | Menu Solo/Host/Join |
+| `WBP_Coop_Row` | `UserWidget` | ALL CLASSES | Satu baris hasil sesi |
+| `WBP_Coop_Waiting` | `UserWidget` | ALL CLASSES | Teks `Waiting X/Y` |
+| `SG_Character` | `SaveGame` | ALL CLASSES | Save karakter |
+| `SG_World` | `SaveGame` | ALL CLASSES | Save dunia |
+
+#### 2.1 Buat folder
 
 ✅ **KERJAKAN:**
 
-1. Buat folder `Content/Systems/FIKIFOW_OnlineCoop_SoulsLike/`.
-2. `BP_Coop_GameMode` (child `BP_GM_Souls`).
-   - `Player State Class` = `BP_Coop_PlayerState`
-   - `Game State Class` = `BP_Coop_GameState`
-3. `BP_Coop_PlayerState` (child `PlayerState`).
-   - `PlayerDisplayName` (String, Replicated)
-   - `Souls` (Integer, Replicated)
-   - `bReady` (Boolean, Replicated)
-   - `LastBonfireID` (Name, Replicated)
-4. `BP_Coop_GameState` (child `GameStateBase`).
-   - `TotalCount`, `ReadyCount` (Integer, ReplicatedUsing)
-   - `GateState` (Enum `E_CoopGateState`, Replicated)
-   - Dispatcher `OnReadyChanged`
-5. `BPAC_CoopReady` (Actor Component) di `BP_Coop_PlayerController` (disarankan, karena
-   RPC butuh owning connection): `Server RPC SetReady(bool)`.
-6. `BP_Coop_Gate` (Actor) — trigger + RPC + buka collision + VFX multicast.
-7. Widget: `WBP_Coop_Menu`, `WBP_Coop_Row`, `WBP_Coop_Waiting`.
-8. Data Table `DT_CoopRules` (MaxPlayers=7, TargetPartySize=7, bShareWorldProgress=false)
-   dan `DT_EnemyScaling` (baris `P1`..`P7`). ℹ️ `MaxPlayers` di sini hanya untuk UI/
-   validasi; kursi sesi tetap ditentukan `Public Connections` saat `Create Session`.
+1. Buka **Content Drawer** (atau Content Browser).
+2. Masuk ke `Content/Systems/`.
+3. Klik kanan di area kosong → **New Folder** → nama `FIKIFOW_OnlineCoop_SoulsLike`.
+4. Double-click folder itu. **Semua aset di Fase 2 dibuat di dalam folder ini.**
 
-🔍 **CEK:** Semua nama mengikuti standar (`BP_`, `BPAC_`, `WBP_`, `DT_`) dan ada di
-folder sistem.
+🔍 **CEK:** Path di atas Content Browser menunjukkan
+`Content > Systems > FIKIFOW_OnlineCoop_SoulsLike`.
+
+---
+
+#### 2.2 Buat Enum `CoopGateState_B_E`
+
+> Enum = daftar pilihan bernama. Dipakai agar `GateState` hanya bisa berisi
+> nilai yang kita izinkan (bukan angka sembarangan).
+
+✅ **KERJAKAN:**
+
+1. Klik kanan di folder → **Blueprints → Enumeration**.
+   - Kalau tidak melihat submenu itu: **All Classes** tidak berlaku untuk Enum;
+     gunakan menu **Blueprints** atau **Create Advanced Asset → Blueprints → Enumeration**.
+2. Nama: `CoopGateState_B_E` → Enter.
+3. Buka asetnya → di daftar **Enumerator**, klik **+** tiga kali dan isi:
+   `Closed`, `Counting`, `Open`.
+4. **Compile → Save**.
+
+🔍 **CEK:** Enum berisi tepat tiga entri dengan urutan Closed, Counting, Open.
+
+---
+
+#### 2.3 Buat Struct baris Data Table
+
+✅ **KERJAKAN (Struct 1):**
+
+1. Klik kanan → **Blueprints → Structure** → nama `CoopRules_B_S`.
+2. Buka → **+** untuk tiap anggota:
+   | Nama | Tipe |
+   |---|---|
+   | `MaxPlayers` | Integer (default 7) |
+   | `TargetPartySize` | Integer (default 7) |
+   | `bShareWorldProgress` | Boolean (default false) |
+3. **Compile → Save**.
+
+✅ **KERJAKAN (Struct 2):**
+
+1. Klik kanan → **Blueprints → Structure** → nama `EnemyScalingRow_B_S`.
+2. Tambah:
+   | Nama | Tipe |
+   |---|---|
+   | `OrdinaryEnemies_HP_Multiplier` | Float |
+   | `BossEnemies_HP_Multiplier` | Float |
+3. **Compile → Save**.
+
+ℹ️ Nama field memakai akhiran satuan: `_HP_Multiplier` = pengali HP. Kalau nanti ada
+stat lain (mis. damage), tambahkan field baru seperti `BossEnemies_Damage_Multiplier`
+alih-alih mencampurnya ke field HP.
+
+ℹ️ Kalau default value tidak bisa diisi di tab Structure, buka tab **Default Values**
+(sebelah tab Structure) dan isi di sana.
+
+---
+
+#### 2.4 Buat Data Table
+
+✅ **KERJAKAN (`CoopRules_DT`):**
+
+1. Klik kanan → **Miscellaneous → Data Table**
+   (di beberapa versi: **Blueprints → Data Table**).
+2. Akan muncul jendela **Select Row Structure** → pilih **`CoopRules_B_S`** → OK.
+3. Nama: `CoopRules_DT`.
+4. Buka → **+ Add** → nama baris `Default` → isi:
+   `MaxPlayers = 7`, `TargetPartySize = 7`, `bShareWorldProgress = false`.
+5. **Save**.
+
+✅ **KERJAKAN (`EnemyScaling_DT`):**
+
+1. Klik kanan → **Miscellaneous → Data Table** → pilih **`EnemyScalingRow_B_S`** → nama
+   `EnemyScaling_DT`.
+2. Tambah **7 baris** dengan nama `P1` sampai `P7`, isi:
+
+   | Row | OrdinaryEnemies_HP_Multiplier | BossEnemies_HP_Multiplier |
+   |---|---|---|
+   | `P1` | 1.0 | 1.0 |
+   | `P2` | 1.2 | 2.0 |
+   | `P3` | 1.4 | 3.0 |
+   | `P4` | 1.6 | 4.0 |
+   | `P5` | 1.8 | 5.0 |
+   | `P6` | 2.0 | 6.0 |
+   | `P7` | 2.2 | 7.0 |
+
+3. **Save**.
+
+🔍 **CEK:** `EnemyScaling_DT` punya 7 baris; `CoopRules_DT` punya 1 baris `Default`.
+
+ℹ️ `EnemyScaling_DT` mengikuti pola suffix. Kalau kamu menamainya lain (mis.
+`EnemyScalingRow_DT`), pakai nama itu konsisten di graph dan dokumen.
+
+---
+
+#### 2.5 Buat `BP_Coop_PlayerState`
+
+> `PlayerState` = data per pemain yang **bertahan** walau pawn mati/respawn.
+
+✅ **KERJAKAN:**
+
+1. Klik kanan → **Blueprint Class**.
+2. Di **Pick Parent Class** → bagian **ALL CLASSES** → search `PlayerState` →
+   pilih **PlayerState** → OK.
+3. Nama: `BP_Coop_PlayerState`.
+4. Buka → **My Blueprint → Variables → +** dan buat:
+
+   | Nama | Tipe | Replicated? |
+   |---|---|---|
+   | `PlayerDisplayName` | String | Replicated |
+   | `Souls` | Integer | Replicated |
+   | `bReady` | Boolean | Replicated |
+   | `LastBonfireID` | Name | Replicated |
+
+   **Cara mengisi tipe:** klik variabel → panel Details → dropdown **Variable Type** →
+   ketik tipe (`String`, `Integer`, `Boolean`, `Name`).
+
+   **Cara mengaktifkan replikasi:** pilih variabel → Details → grup **Replication** →
+   dropdown **Replication** → `Replicated`.
+   (Pilih `RepNotify` hanya kalau ada UI yang harus bereaksi saat nilai berubah.)
+
+5. **Compile → Save**.
+
+⚠️ Jangan taruh RPC di `PlayerState`. `PlayerState` **tidak punya koneksi
+(owning connection)**, jadi `Run on Server` tidak bisa dipanggil dari sana. RPC dibuat
+di `PlayerController` (lihat 2.7–2.8).
+
+---
+
+#### 2.6 Buat `BP_Coop_GameState`
+
+> `GameState` = data **dunia** yang dilihat semua pemain (jumlah pemain, ready count,
+> status gate). Beda dengan `GameMode` yang **hanya ada di server**.
+
+✅ **KERJAKAN:**
+
+1. Klik kanan → **Blueprint Class** → **ALL CLASSES** → search `GameStateBase` →
+   pilih **GameStateBase** → nama `BP_Coop_GameState`.
+2. Buka → **Variables → +**:
+
+   | Nama | Tipe | Replication |
+   |---|---|---|
+   | `TotalCount` | Integer | Replicated |
+   | `ReadyCount` | Integer | **RepNotify** |
+   | `GateState` | `CoopGateState_B_E` | **RepNotify** |
+
+   - Untuk `GateState`: dropdown tipe → ketik `CoopGateState_B_E`.
+   - Setelah memilih **RepNotify** untuk `ReadyCount`, **Compile**. Engine akan membuat
+     fungsi `OnRep_ReadyCount` di daftar Functions.
+     Ulangi untuk `GateState` → `OnRep_GateState`.
+
+3. **Event Dispatchers** (di panel My Blueprint) → **+** dua kali:
+   `OnReadyChanged`, `OnGateChanged`.
+
+4. Isi fungsi `OnRep_ReadyCount`:
+   `OnRep_ReadyCount → Call OnReadyChanged`.
+
+5. Isi fungsi `OnRep_GateState`:
+   `OnRep_GateState → Call OnGateChanged`.
+
+6. Buat fungsi baru **`RecalculateReady`** (hanya boleh dijalankan server).
+   Di dalam fungsi itu buat **Local Variable** `ReadyTemp` (Integer):
+
+   - Buka panel **My Blueprint → LOCAL VARIABLES (RECALCULATEREADY)** → klik **+**
+     (ikon plus kecil di kanan judul bagian itu).
+   - Nama: `ReadyTemp` → tipe: `Integer` → **Compile**.
+   - ℹ️ Di UE 5.9 **tidak ada** menu "Add Local Variable" saat klik kanan graph kosong.
+     Local variable hanya dikelola dari panel itu.
+   - Untuk memakai di graph: **drag** `ReadyTemp` dari panel ke graph → pilih
+     **Get ReadyTemp** (membaca) atau **Set ReadyTemp** (menulis).
+
+   ```
+   RecalculateReady
+     ├─ Switch Has Authority
+     │     └─ Authority (True):
+     │          ├─ Get Player Array → Length → Set TotalCount
+     │          ├─ Set ReadyTemp = 0
+     │          ├─ For Each Loop (Player Array)
+     │          │      └─ Cast To BP_Coop_PlayerState
+     │          │             └─ Branch (bReady)
+     │          │                    └─ True → Set ReadyTemp = ReadyTemp + 1
+     │          └─ Set ReadyCount = ReadyTemp
+   ```
+
+   ℹ️ `Get Player Array` ada di GameState → node `Get Player Array` (setiap pemain punya
+   satu `PlayerState`).
+
+7. **Compile → Save**.
+
+🔍 **CEK:** Kedua variabel RepNotify punya fungsi `OnRep_...`; dispatcher bisa dipanggil
+dari graph.
+
+✅ **Status di proyek ini (2026-12-13): sudah dikerjakan via MCP** di
+`OnlineCoop_GameStateBase_B_GSB`. Graph `RecalculateReady` sekarang:
+
+```
+RecalculateReady
+ ├─ Switch Has Authority (Authority)
+ │    ├─ Set TotalCount  ← Length(PlayerArray)
+ │    ├─ Set ReadyTemp   = 0
+ │    ├─ For Each Loop (PlayerArray)
+ │    │    └─ Loop Body → Cast To OnlineCoop_PlayerState_B_PS
+ │    │                   └─ Branch (bReady)
+ │    │                        └─ True → Set ReadyTemp = ReadyTemp + 1
+ │    └─ Completed → Set ReadyCount ← ReadyTemp
+```
+
+Sudah **Compile (0 error)** dan **Save**.
+
+---
+
+#### 2.7 Buat `BPAC_CoopReady` (Actor Component)
+
+> Komponen = potongan logika yang ditempel ke actor lain. Kita tempel ke
+> `PlayerController` karena hanya PlayerController yang punya koneksi pemain.
+
+✅ **KERJAKAN:**
+
+1. Klik kanan → **Blueprint Class** → **COMMON → Actor Component** → nama
+   `BPAC_CoopReady`.
+2. Buka → buat **Custom Event** (klik kanan graph → `Add Custom Event`) → nama
+   `ServerSetReady`.
+3. Dengan event terpilih → panel **Details** → **Replicates** → `Run on Server`.
+4. Tambah input event: klik event → Details → **Inputs → +** → `bWantsReady` (Boolean).
+5. Di graph, bangun:
+
+   ```
+   ServerSetReady (bWantsReady)
+     ├─ Get Owner → Cast To BP_Coop_PlayerController
+     └─ Cast “As BP Coop Player Controller”
+           ├─ Get Player State → Cast To BP_Coop_PlayerState
+           │      └─ Set bReady = bWantsReady
+           └─ Get World → Get Game State → Cast To BP_Coop_GameState
+                  └─ Call RecalculateReady
+   ```
+
+   - `Get Owner` → node dari komponen.
+   - `Get Player State` → node dari PlayerController.
+   - `Get Game State` → node dari World (`Get Game State`).
+
+6. **Compile → Save**.
+
+✅ **Status di proyek ini (2026-12-13): sudah dikerjakan via MCP** di
+`CoopReady_B_A` (nama aset komponenmu). Graph `ServerSetReady` sekarang:
+
+```
+ServerSetReady (bWantsReady)
+ └─ Get Owner → Cast To FIKIFOW_TPS_Souls_BP_PC
+      ├─ Get Player State → Cast To OnlineCoop_PlayerState_B_PS
+      │     └─ Set bReady = bWantsReady
+      └─ Get Game State (GameplayStatics) → Cast To OnlineCoop_GameStateBase_GSB
+            └─ Call RecalculateReady
+```
+
+Sudah **Compile (0 error)** dan **Save**.
+
+ℹ️ Cast memakai `FIKIFOW_TPS_Souls_BP_PC` (PlayerController proyek yang sudah ada),
+karena belum ada aset PlayerController khusus co-op.
+⚠️ `CoopReady_B_A` belum dipasang ke actor mana pun (belum ada referencer). Tambahkan
+komponen itu ke PlayerController dulu supaya RPC-nya bisa dipanggil.
+⚠️ Properti **Replicates = Run on Server** pada node event tidak bisa dibaca lewat
+tools MCP; pastikan sekali lagi di panel Details.
+
+ℹ️ **Kenapa `Run on Server`?** Pemain yang menekan tombol ada di **client**. Client
+tidak boleh mengubah `bReady` sendiri; ia mengirim permintaan, lalu **server** yang
+mengubah nilai. Itulah RPC.
+
+---
+
+#### 2.8 Buat `BP_Coop_PlayerController`
+
+✅ **KERJAKAN:**
+
+1. Klik kanan → **Blueprint Class** → **ALL CLASSES** → search
+   `FIKIFOW_TPS_Souls_BP_PC` (nama Blueprint PlayerController proyekmu) →
+   pilih class itu → nama `BP_Coop_PlayerController`.
+2. Buka → panel **Components** → **+ Add** → cari `BPAC_CoopReady` → tambahkan.
+   (Kalau belum muncul, pastikan `BPAC_CoopReady` sudah di-Compile & Save lalu buka
+   ulang `BP_Coop_PlayerController`.)
+3. **Compile → Save**.
+
+🔍 **CEK:** Di Components terlihat `BPAC_CoopReady` sebagai komponen.
+
+---
+
+#### 2.9 Buat `BP_Coop_GameMode` dan pasang class-nya
+
+✅ **KERJAKAN:**
+
+1. Klik kanan → **Blueprint Class** → **ALL CLASSES** → search `BP_GM_Souls` →
+   pilih → nama `BP_Coop_GameMode`.
+   - ℹ️ Kita memakai `BP_GM_Souls` sebagai parent supaya semua setting GameMode proyek
+     ikut, tanpa menyalin ulang.
+2. Buka → toolbar **Class Defaults**.
+3. Panel **Details** → kotak search → ketik **`Classes`** → atur:
+
+   | Properti | Nilai |
+   |---|---|
+   | **Player Controller Class** | `BP_Coop_PlayerController` |
+   | **Player State Class** | `BP_Coop_PlayerState` |
+   | **Game State Class** | `BP_Coop_GameState` |
+
+4. **Compile → Save**.
+5. Aktifkan GameMode ini di level kerja:
+   - Buka `Levels/Basic`.
+   - Menu **Window → World Settings** (atau ikon gerigi di toolbar).
+   - Panel Details → search **`GameMode`** → **GameMode Override** = `BP_Coop_GameMode`.
+   - **Save level (Ctrl+S)**.
+
+🔍 **CEK:**
+- World Settings level `Basic` menampilkan GameMode Override `BP_Coop_GameMode`.
+- Saat PIE, Output Log tidak error `Game State Class is not a ...`.
+
+ℹ️ Karena `BP_Coop_GameMode` adalah anak `BP_GM_Souls`, **mode solo juga memakai
+GameMode ini** dan tetap berjalan normal. Ini disengaja: satu GameMode untuk solo dan
+co-op.
+
+---
+
+#### 2.10 Buat `BP_Coop_Gate`
+
+> Logika gate diisi di **Fase 6**; sekarang hanya kerangka.
+
+✅ **KERJAKAN:**
+
+1. Klik kanan → **Blueprint Class** → **COMMON → Actor** → nama `BP_Coop_Gate`.
+2. Buka → **Components → + Add**:
+   - `Box Collision` → nama `Box_Gate`, atur ukuran (Details → Shape → Box Extent)
+     supaya sebesar portal.
+   - (Opsional) `Static Mesh` untuk kabut/pintu.
+3. **Variables → +**:
+   | Nama | Tipe |
+   |---|---|
+   | `GateID` | Name |
+   | `bIsBossGate` | Boolean |
+4. **Compile → Save**.
+
+🔍 **CEK:** Bisa ditaruh di level dan punya Box Collision.
+
+---
+
+#### 2.11 Buat Widget
+
+✅ **KERJAKAN (`WBP_Coop_Menu`):**
+
+1. Klik kanan → **User Interface → Widget Blueprint**.
+   - Kalau menu itu tidak ada: **Blueprint Class → ALL CLASSES → UserWidget**.
+2. Nama: `WBP_Coop_Menu`.
+3. Buka **Designer**:
+   - Dari **Palette**, drag **Canvas Panel** (biasanya sudah ada).
+   - Drag **Vertical Box** ke Canvas.
+   - Di dalam Vertical Box: **Button** ×3 → rename `Button_Solo`, `Button_Host`,
+     `Button_Join`.
+   - Tambah **Text** → rename `Text_Status`.
+   - Tambah **Vertical Box** → rename `VerticalBox_Results`.
+4. Jadikan variabel: pilih tiap widget → Details → centang **Is Variable**
+   (button dan text perlu diakses dari graph).
+5. **Compile → Save**.
+
+✅ **KERJAKAN (`WBP_Coop_Row`):**
+
+1. Buat Widget Blueprint baru → `WBP_Coop_Row`.
+2. Designer: **Button** (`Button_Join`) + **Text** (`Text_RoomName`).
+3. **My Blueprint → Variables → +**:
+   | Nama | Tipe | Detail |
+   |---|---|---|
+   | `SessionResult` | `Blueprint Session Result` | centang **Instance Editable** + **Expose on Spawn** |
+   | `MenuRef` | `WBP_Coop_Menu` (Object Reference) | centang **Instance Editable** + **Expose on Spawn** |
+
+   ℹ️ `Blueprint Session Result` adalah Struct bawaan engine untuk hasil pencarian sesi.
+   Ketik namanya di dropdown tipe.
+
+4. **Compile → Save**.
+
+✅ **KERJAKAN (`WBP_Coop_Waiting`):**
+
+1. Widget Blueprint baru → `WBP_Coop_Waiting`.
+2. Designer: **Text** → rename `Text_Waiting` → isi awal
+   `Waiting for other player 0/0`.
+3. **Compile → Save**.
+
+🔍 **CEK:** Ketiga widget ada di folder dan bisa dibuka tanpa error.
+
+---
+
+#### 2.12 Buat Save Game
+
+✅ **KERJAKAN:**
+
+1. Klik kanan → **Blueprint Class** → **ALL CLASSES** → search `SaveGame` →
+   pilih **SaveGame** → nama `SG_Character`.
+2. Buka → **Variables → +**:
+   | Nama | Tipe |
+   |---|---|
+   | `CharacterName` | String |
+   | `Level` | Integer |
+   | `Souls` | Integer |
+   | `Inventory` | Array of Name |
+   | `SaveVersion` | Integer (default 1) |
+3. **Compile → Save**.
+4. Ulangi untuk `SG_World`:
+   | Nama | Tipe |
+   |---|---|
+   | `WorldName` | String |
+   | `DefeatedBosses` | Array of Name |
+   | `LitBonfires` | Array of Name |
+   | `EventFlags` | Map (Name → Boolean) |
+   | `SaveVersion` | Integer (default 1) |
+
+ℹ️ SaveGame bukan actor; ia objek data yang dibuat lewat `Create Save Game Object`
+lalu disimpan dengan `Save Game to Slot`.
+
+---
+
+#### 2.13 Jebakan pemula & checklist Fase 2
+
+| Jebakan | Akibat | Solusi |
+|---|---|---|
+| Membuat **Blueprint Interface** padahal butuh **Blueprint Class** | Tidak ada graph/variabel | Klik kanan → **Blueprint Class** |
+| Mencari `PlayerState`/`GameStateBase` di COMMON | Tidak ketemu | Pakai **ALL CLASSES → Search** |
+| Lupa **Compile** | Variabel/fungsi baru tidak muncul di aset lain | Compile setiap selesai |
+| Lupa **Save** (Ctrl+S) | Aset hilang setelah editor ditutup | Save setelah compile |
+| Memberi nama dengan spasi | Sulit dipanggil di graph | Pakai prefix + underscore |
+| Set variabel Replicated di client | Nilai tidak berubah di mesin lain | Ubah hanya di server |
+| RPC di `PlayerState` | Gagal senyap | RPC di `PlayerController`/pawn |
+| Membuat `BP_Coop_GameMode` tapi tidak dipasang | Class co-op tidak dipakai | World Settings / Project Settings |
+| Dua `PlayerStart` menumpuk | Karakter saling dorong | Geser ±200 cm |
+
+✅ **Checklist Fase 2:**
+
+- [ ] Folder `FIKIFOW_OnlineCoop_SoulsLike` ada.
+- [ ] `CoopGateState_B_E`, `CoopRules_B_S`, `EnemyScalingRow_B_S` dibuat.
+- [ ] `CoopRules_DT` (1 baris) dan `EnemyScaling_DT` (7 baris) dibuat.
+- [ ] `BP_Coop_PlayerState` punya 4 variabel Replicated.
+- [ ] `BP_Coop_GameState` punya 3 variabel + 2 dispatcher + `RecalculateReady`.
+- [ ] `BPAC_CoopReady` punya `ServerSetReady` bertipe **Run on Server**.
+- [ ] `BPAC_CoopReady` terpasang di `BP_Coop_PlayerController`.
+- [ ] `BP_Coop_GameMode` dipasang di World Settings `Levels/Basic`.
+- [ ] `BP_Coop_Gate` punya Box Collision.
+- [ ] 3 Widget dan 2 SaveGame dibuat.
+- [ ] Semua aset di-Compile dan di-Save.
 
 ### Fase 3 — Menu Host / Join / Solo
+
+> ℹ️ Widget `WBP_Coop_Menu` dan `WBP_Coop_Row` sudah dibuat di **2.11**. Di fase ini kita
+> mengisi graph-nya. Pastikan kedua widget sudah di-Compile & Save.
 
 ✅ **KERJAKAN (WBP_Coop_Menu):**
 
@@ -1047,7 +1534,7 @@ sebelum `SetText`.
 
 ✅ **KERJAKAN:**
 
-1. Buat `DT_EnemyScaling` dengan kolom `NormalMultiplier`, `BossMultiplier`, baris
+1. Buat `EnemyScaling_DT` dengan kolom `OrdinaryEnemies_HP_Multiplier`, `BossEnemies_HP_Multiplier`, baris
    `P1`..`P7` sesuai tabel 1.10.
 2. Buat `BPAC_EnemyScaling` (Actor Component) untuk musuh:
    - `BaseHealth` (Float)
@@ -1363,5 +1850,10 @@ karena hanya fondasi dan tidak merusak single-player.
 | Tanggal | Perubahan |
 |---|---|
 | 2026-12-13 | Dokumen dibuat: konsep client-server, FAQ pemula, peta data, alasan node, alur host/join, anggaran performa, Fase 0–7, troubleshooting, DoD. Status: belum ada aset. |
-| 2026-12-13 | **Revisi besar** sesuai masukan: target pemain 2 → **7**; tambah penjelasan **co-op tanpa `Event Tick`**; tambah **scaling HP musuh** (normal +20%, boss +100% per pemain tambahan, `DT_EnemyScaling`); tambah **gate "Waiting for other player X/Y"**; tambah bagian **Debugging & Testing Multiplayer**; tambah **solo/offline**; update alur, performa 7 pemain, Fase 0–9, troubleshooting, DoD, dan keputusan desain. |
+| 2026-12-13 | **Revisi besar** sesuai masukan: target pemain 2 → **7**; tambah penjelasan **co-op tanpa `Event Tick`**; tambah **scaling HP musuh** (normal +20%, boss +100% per pemain tambahan, `EnemyScaling_DT`); tambah **gate "Waiting for other player X/Y"**; tambah bagian **Debugging & Testing Multiplayer**; tambah **solo/offline**; update alur, performa 7 pemain, Fase 0–9, troubleshooting, DoD, dan keputusan desain. |
 | 2026-12-13 | **Revisi save & komposisi pemain**: diputuskan **1 host + 6 guest = 7 total**; progress memakai **Opsi A**; save dipecah **dua file** mengikuti model *Remnant: From the Ashes* — `SG_Character` (level, souls, inventory, equipment, penampilan) dan `SG_World` (cerita, boss, bonfire, event, pintu, NPC). Ditambahkan tabel isi file, aturan per mode (solo/host/guest), alur load/save, jadwal save, penamaan slot + `SaveVersion` + backup, otoritas tulis, checklist DoD, troubleshooting save, dan deskripsi Fase 8. |
+| 2026-12-13 | **Fase 2 ditulis ulang step-by-step**: penjelasan jendela *Pick Parent Class* (COMMON vs ALL CLASSES), tabel parent class setiap aset, pembuatan Enum/Struct/Data Table, variabel + replikasi, dispatcher, `RecalculateReady`, RPC `ServerSetReady` (Run on Server) di komponen PlayerController, pemasangan GameMode lewat World Settings, kerangka gate, shell widget, SaveGame, serta jebakan pemula dan checklist. Ditambahkan `BP_Coop_PlayerController`, `CoopRules_B_S`, dan `EnemyScalingRow_B_S` ke peta aset. |
+| 2026-12-13 | **Naming aset data disesuaikan dengan pemilik proyek (konvensi suffix)**: Enum `CoopGateState_B_E`, Struct `CoopRules_B_S` dan `EnemyScalingRow_B_S`, Data Table `CoopRules_DT` (dan `EnemyScaling_DT` mengikuti pola); field struct `OrdinaryEnemies_HP_Multiplier` dan `BossEnemies_HP_Multiplier`. Semua referensi di dokumen (peta aset, Fase 2, Fase 5, checklist) ikut diperbarui, dan catatan konvensi prefix/suffix ditambahkan di 0.3. |
+| 2026-12-13 | Graph `RecalculateReady` di `OnlineCoop_GameStateBase_B_GSB` diisi via MCP: `Switch Has Authority → Set TotalCount → Set ReadyTemp(0) → For Each Loop`; `Loop Body → Cast To OnlineCoop_PlayerState_B_PS → Branch (bReady) → Set ReadyTemp = ReadyTemp + 1`; `Completed → Set ReadyCount`. Compile 0 error, aset disimpan. |
+| 2026-12-13 | Graph `ServerSetReady` di `CoopReady_B_A` diisi via MCP: `Get Owner → Cast To FIKIFOW_TPS_Souls_BP_PC → Get Player State → Cast To OnlineCoop_PlayerState_B_PS → Set bReady → Get Game State → Cast To OnlineCoop_GameStateBase_B_GSB → Call RecalculateReady`. Compile 0 error, disimpan. Cast memakai PlayerController proyek yang ada; komponen belum terpasang ke actor mana pun. |
+
