@@ -401,7 +401,11 @@ Target: **Game thread < 30 ms** saat 2–4 pemain, dan tidak ada penambahan biay
 
 ### Fase B — Kamera & shadow pawn remote
 
-✅ **KERJAKAN:**
+> ✅ **Status implementasi (2026-12-14): sudah terpasang via MCP** dalam bentuk fungsi
+> **`SetLocalVisuals`** (parameter `bLocal`) di `MrVictim_BP_C`. Langkah manual di bawah
+> adalah versi inline yang menjelaskan *tujuan*-nya; hasil akhirnya sama.
+
+✅ **KERJAKAN (versi manual):**
 
 1. Buka `MrVictim_BP_C` → panel **Components** → pilih **SpringArm** → Details → **Auto Activate** = **unchecked**.
 2. Pilih **Camera** → **Auto Activate** = **unchecked**.
@@ -415,6 +419,27 @@ Target: **Game thread < 30 ms** saat 2–4 pemain, dan tidak ada penambahan biay
    - `Mesh → Set Cast Shadow(false)`
 5. Di **Event Unpossessed**, matikan kembali SpringArm & Camera.
 
+**Implementasi aktual (yang terpasang):**
+
+```
+Fungsi SetLocalVisuals (bLocal)
+  Branch (bLocal)
+    ├─ True  → SpringArm Set Active(true)  → Camera Set Active(true)  → Mesh Set Cast Shadow(true)
+    └─ False → SpringArm Set Active(false) → Camera Set Active(false) → Mesh Set Cast Shadow(false)
+
+EventGraph
+  BeginPlay   → SetLocalVisuals(false)   <- menutupi kasus "pawn remote"
+  Possessed   → Branch Is Locally Controlled?
+                  ├─ True  → SetLocalVisuals(true)  → Cast To PlayerController → setup input
+                  └─ False → (kosong: sudah dimatikan oleh BeginPlay)
+  Unpossessed → SetLocalVisuals(false)  → Cast To PlayerController → Remove Mapping Context
+```
+
+ℹ️ **Kenapa cabang False di `Possessed` dibiarkan kosong?** Karena `BeginPlay` sudah menjalankan
+`SetLocalVisuals(false)` untuk semua pawn di semua mesin. Pawn remote tidak pernah possessed secara
+lokal, jadi nilainya tetap mati. Langkah 4 di versi manual tetap tercapai lewat cabang `False`
+di dalam fungsi dan lewat panggilan `BeginPlay`.
+
 🔍 **CEK (uji nanti di PIE 2 pemain):** Di layar host, pawn guest tidak punya kamera aktif; di layar guest, pawn host tidak punya kamera aktif. Kamu tetap melihat karakter lain (mesh tetap dirender), hanya kamera/shadow-nya yang mati.
 
 ℹ️ **Jangan hapus komponen Camera.** Kamera tetap harus ada untuk pemilik pawn. Yang dimatikan hanya salinan di pawn remote.
@@ -422,6 +447,12 @@ Target: **Game thread < 30 ms** saat 2–4 pemain, dan tidak ada penambahan biay
 ---
 
 ### Fase C — Lompat
+
+> ✅ **Status implementasi (2026-12-14):** sudah diperiksa via MCP. `IA_Jump → Triggered`
+> melewati validasi (`IsSprinting`, `!IsRecovering`, `!IsRolling && !IsJumping`) lalu `Jump`.
+> **Tidak ada montage lompat** di jalur ini (animasi lompat ditangani Anim Blueprint), jadi
+> tidak ada yang perlu di-Multicast. Ditambahkan `Completed → Stop Jumping`.
+> `Auto Possess Player` sudah **Disabled**.
 
 ✅ **KERJAKAN:**
 
@@ -650,7 +681,9 @@ Setelah Fase A–E lolos:
 
 | Tanggal | Perubahan |
 |---|---|
-| 2026-12-14 | Dokumen dibuat. Berisi panduan perbaikan multiplayer untuk `FIKIFOW_TPS_Soulslike` sebelum melanjutkan co-op 2.8. Belum ada perubahan graph yang dilakukan. |
+| 2026-12-14 | Dokumen dibuat. Berisi panduan perbaikan multiplayer untuk `FIKIFOW_TPS_Soulslike` sebelum melanjutkan co-op 2.8. |
+| 2026-12-14 | Dikerjakan via Unreal MCP di `MrVictim_BP_C`: **A.2** (`Add Mapping Context` dipindah ke `Event Possessed` + `Is Locally Controlled`, `Get Player Controller (0)` dihapus), **A.3** (`Remove Mapping Context` di `Event Unpossessed` lewat `Old Controller` + `Is Local Controller`), **A.4** (`FIKIFOW_TPS_Souls_BP_PC` diperiksa: `BeginPlay` kosong, tidak ada setup input/UI), **Fase B** (fungsi `SetLocalVisuals`: SpringArm/Camera aktif dan shadow hanya untuk pemain lokal; dipanggil di `BeginPlay`, `Possessed`, `Unpossessed`). Compile bersih. Belum diuji PIE dan belum disimpan ke disk. |
+| 2026-12-14 | **Fase C** diperiksa via MCP: `IA_Jump` → validasi → `Jump`; tidak ada montage lompat sehingga tidak perlu Multicast; ditambahkan `Completed → Stop Jumping`; `Auto Possess Player` = `Disabled`. Compile bersih. |
 
 ---
 
