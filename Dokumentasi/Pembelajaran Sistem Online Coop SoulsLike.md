@@ -83,7 +83,7 @@ client. Client mengirim *niat* (input); server memutuskan hasilnya.
 ```
 /Game/Systems/FIKIFOW_OnlineCoop_SoulsLike/
 ├── BP_Coop_GameMode        (child BP_GM_Souls — set GameState/PlayerState, max player)
-├── BP_Coop_PlayerController(child FIKIFOW_TPS_Souls_BP_PC — tempat komponen ready)
+├── OnlineCoop_B_PC_From_SoulsTPS_class(child FIKIFOW_TPS_Souls_BP_PC — tempat komponen ready)
 ├── BP_Coop_GameState       (jumlah pemain, ready gate, state dunia)
 ├── BP_Coop_PlayerState     (nama, souls, bReady, bonfire terakhir)
 ├── BPAC_CoopReady          (komponen di PlayerController: RPC set ready)
@@ -1016,7 +1016,7 @@ Saat klik kanan → **Blueprint Class**, muncul jendela **Pick Parent Class**
 | `BP_Coop_PlayerState` | `PlayerState` | ALL CLASSES | Data per pemain (nama, souls, ready) |
 | `BP_Coop_GameState` | `GameStateBase` | ALL CLASSES | Data dunia (jumlah pemain, ready) |
 | `BPAC_CoopReady` | `ActorComponent` | COMMON | RPC set ready dari client ke server |
-| `BP_Coop_PlayerController` | `FIKIFOW_TPS_Souls_BP_PC` | ALL CLASSES | Menampung komponen ready |
+| `OnlineCoop_B_PC_From_SoulsTPS_class` | `FIKIFOW_TPS_Souls_BP_PC` | ALL CLASSES | Menampung komponen ready |
 | `BP_Coop_GameMode` | `BP_GM_Souls` | ALL CLASSES | Menentukan class di atas dipakai |
 | `BP_Coop_Gate` | `Actor` | COMMON | Portal / kabut boss |
 | `WBP_Coop_Menu` | `UserWidget` | ALL CLASSES (atau menu Widget Blueprint) | Menu Solo/Host/Join |
@@ -1161,7 +1161,7 @@ di `PlayerController` (lihat 2.7–2.8).
 
 ---
 
-#### 2.6 Buat `BP_Coop_GameState`
+#### 2.6 Buat `BP_Coop_GameState` (gunakan naming sistem ku OnlineCoop_GameStateBase_B_GSB)
 
 > `GameState` = data **dunia** yang dilihat semua pemain (jumlah pemain, ready count,
 > status gate). Beda dengan `GameMode` yang **hanya ada di server**.
@@ -1260,7 +1260,7 @@ Sudah **Compile (0 error)** dan **Save**.
 
    ```
    ServerSetReady (bWantsReady)
-     ├─ Get Owner → Cast To BP_Coop_PlayerController
+     ├─ Get Owner → Cast To OnlineCoop_B_PC_From_SoulsTPS_class
      └─ Cast “As BP Coop Player Controller”
            ├─ Get Player State → Cast To BP_Coop_PlayerState
            │      └─ Set bReady = bWantsReady
@@ -1301,16 +1301,16 @@ mengubah nilai. Itulah RPC.
 
 ---
 
-#### 2.8 Buat `BP_Coop_PlayerController`
+#### 2.8 Buat `OnlineCoop_B_PC_From_SoulsTPS_class`
 
 ✅ **KERJAKAN:**
 
 1. Klik kanan → **Blueprint Class** → **ALL CLASSES** → search
    `FIKIFOW_TPS_Souls_BP_PC` (nama Blueprint PlayerController proyekmu) →
-   pilih class itu → nama `BP_Coop_PlayerController`.
+   pilih class itu → nama `OnlineCoop_B_PC_From_SoulsTPS_class`.
 2. Buka → panel **Components** → **+ Add** → cari `BPAC_CoopReady` → tambahkan.
    (Kalau belum muncul, pastikan `BPAC_CoopReady` sudah di-Compile & Save lalu buka
-   ulang `BP_Coop_PlayerController`.)
+   ulang `OnlineCoop_B_PC_From_SoulsTPS_class`.)
 3. **Compile → Save**.
 
 🔍 **CEK:** Di Components terlihat `BPAC_CoopReady` sebagai komponen.
@@ -1330,7 +1330,7 @@ mengubah nilai. Itulah RPC.
 
    | Properti | Nilai |
    |---|---|
-   | **Player Controller Class** | `BP_Coop_PlayerController` |
+   | **Player Controller Class** | `OnlineCoop_B_PC_From_SoulsTPS_class` |
    | **Player State Class** | `BP_Coop_PlayerState` |
    | **Game State Class** | `BP_Coop_GameState` |
 
@@ -1375,26 +1375,62 @@ co-op.
 
 #### 2.11 Buat Widget
 
-✅ **KERJAKAN (`WBP_Coop_Menu`):**
+> ℹ️ **UI UE 5.9 (penting):** membuat Widget Blueprint **selalu** membuka dialog
+> **Pick Parent Class for New Widget Blueprint**. Pilih **`User Widget`** (bagian COMMON),
+> lalu konfirmasi (tombol bisa berlabel *Select*/*Create*, atau tekan **Enter**).
+> Jangan pilih `CommonUserWidget` kecuali proyek memakai plugin **CommonUI**.
+> Setelah dibuat, editor langsung membuka tab **Designer**.
 
-1. Klik kanan → **User Interface → Widget Blueprint**.
-   - Kalau menu itu tidak ada: **Blueprint Class → ALL CLASSES → UserWidget**.
-2. Nama: `WBP_Coop_Menu`.
-3. Buka **Designer**:
-   - Dari **Palette**, drag **Canvas Panel** (biasanya sudah ada).
-   - Drag **Vertical Box** ke Canvas.
-   - Di dalam Vertical Box: **Button** ×3 → rename `Button_Solo`, `Button_Host`,
-     `Button_Join`.
-   - Tambah **Text** → rename `Text_Status`.
-   - Tambah **Vertical Box** → rename `VerticalBox_Results`.
-4. Jadikan variabel: pilih tiap widget → Details → centang **Is Variable**
-   (button dan text perlu diakses dari graph).
-5. **Compile → Save**.
+> ℹ️ **Layout Designer UE 5.9:**
+>
+> | Panel | Lokasi | Isi |
+> |---|---|---|
+> | **Palette** | kiri atas | daftar widget yang bisa di-drag (COMMON, PANEL, LISTS, …) |
+> | **Hierarchy** | kiri bawah | pohon widget yang sudah ada di widget ini |
+> | **Details** | kanan | properti widget yang dipilih |
+> | **Canvas** | tengah | area desain (ada zoom & ukuran layar) |
+> | **Designer / Graph** | kanan atas | pindah antara desain dan graph |
+>
+> Widget baru **tidak otomatis punya `Canvas Panel`**; Hierarchy hanya berisi nama widget
+> (mis. `[CoopMenu_UI_WB]`). Canvas harus di-drag sendiri dari Palette.
+
+✅ **KERJAKAN (`WBP_Coop_Menu` — di proyek ini namanya `CoopMenu_UI_WB`):**
+
+1. Content Browser → klik kanan → **User Interface → Widget Blueprint**.
+2. Dialog parent class → pilih **`User Widget`** → konfirmasi.
+3. Nama: `WBP_Coop_Menu` (atau ikuti konvensimu, mis. `CoopMenu_UI_WB`).
+4. Di tab **Designer**:
+   - **Palette** → cari `Canvas Panel` (kategori **PANEL**) → drag ke canvas/hierarchy.
+   - Cari `Vertical Box` (**PANEL**) → drag ke dalam Canvas Panel.
+   - Cari `Button` (**COMMON**) → drag ke Vertical Box, ulangi 3×.
+   - Cari `Text` (**COMMON**) → drag ke Vertical Box.
+   - Cari `Vertical Box` lagi → drag ke Vertical Box utama.
+5. Rename di **Hierarchy** (klik widget → **F2**, atau isi nama di Details):
+
+   | Widget | Nama baru |
+   |---|---|
+   | Button pertama | `Button_Solo` |
+   | Button kedua | `Button_Host` |
+   | Button ketiga | `Button_Join` |
+   | Text | `Text_Status` |
+   | Vertical Box kedua | `VerticalBox_Results` |
+
+   ℹ️ `Button` sudah membawa `Text` anaknya sendiri; yang di-rename adalah Button-nya,
+   bukan Text di dalamnya.
+
+6. **Is Variable:** pilih tiap widget di Hierarchy → panel **Details** → centang
+   **`Is Variable`** untuk `Button_Solo`, `Button_Host`, `Button_Join`, `Text_Status`,
+   dan `VerticalBox_Results`.
+7. **Compile** (toolbar kiri atas) → **Save** (Ctrl+S).
+
+🔍 **CEK:** Di Hierarchy terlihat `Canvas Panel → Vertical Box → (3 Button, Text,
+Vertical Box)` dan semua widget yang butuh diakses graph sudah ber-Centang `Is Variable`.
 
 ✅ **KERJAKAN (`WBP_Coop_Row`):**
 
-1. Buat Widget Blueprint baru → `WBP_Coop_Row`.
-2. Designer: **Button** (`Button_Join`) + **Text** (`Text_RoomName`).
+1. Buat Widget Blueprint baru → dialog parent class → pilih **User Widget** → nama `WBP_Coop_Row`.
+2. Designer: drag **Button** (`Button_Join`) + **Text** (`Text_RoomName`) ke Canvas Panel
+   (drag `Canvas Panel` dulu jika Hierarchy masih kosong). Set `Is Variable` untuk keduanya.
 3. **My Blueprint → Variables → +**:
    | Nama | Tipe | Detail |
    |---|---|---|
@@ -1408,9 +1444,9 @@ co-op.
 
 ✅ **KERJAKAN (`WBP_Coop_Waiting`):**
 
-1. Widget Blueprint baru → `WBP_Coop_Waiting`.
-2. Designer: **Text** → rename `Text_Waiting` → isi awal
-   `Waiting for other player 0/0`.
+1. Widget Blueprint baru → dialog parent class → pilih **User Widget** → nama `WBP_Coop_Waiting`.
+2. Designer: drag **Text** ke Canvas Panel → rename `Text_Waiting` → isi awal
+   `Waiting for other player 0/0` → centang `Is Variable`.
 3. **Compile → Save**.
 
 🔍 **CEK:** Ketiga widget ada di folder dan bisa dibuka tanpa error.
@@ -1468,7 +1504,7 @@ lalu disimpan dengan `Save Game to Slot`.
 - [ ] `BP_Coop_PlayerState` punya 4 variabel Replicated.
 - [ ] `BP_Coop_GameState` punya 3 variabel + 2 dispatcher + `RecalculateReady`.
 - [ ] `BPAC_CoopReady` punya `ServerSetReady` bertipe **Run on Server**.
-- [ ] `BPAC_CoopReady` terpasang di `BP_Coop_PlayerController`.
+- [ ] `BPAC_CoopReady` terpasang di `OnlineCoop_B_PC_From_SoulsTPS_class`.
 - [ ] `BP_Coop_GameMode` dipasang di World Settings `Levels/Basic`.
 - [ ] `BP_Coop_Gate` punya Box Collision.
 - [ ] 3 Widget dan 2 SaveGame dibuat.
@@ -1852,7 +1888,7 @@ karena hanya fondasi dan tidak merusak single-player.
 | 2026-12-13 | Dokumen dibuat: konsep client-server, FAQ pemula, peta data, alasan node, alur host/join, anggaran performa, Fase 0–7, troubleshooting, DoD. Status: belum ada aset. |
 | 2026-12-13 | **Revisi besar** sesuai masukan: target pemain 2 → **7**; tambah penjelasan **co-op tanpa `Event Tick`**; tambah **scaling HP musuh** (normal +20%, boss +100% per pemain tambahan, `EnemyScaling_DT`); tambah **gate "Waiting for other player X/Y"**; tambah bagian **Debugging & Testing Multiplayer**; tambah **solo/offline**; update alur, performa 7 pemain, Fase 0–9, troubleshooting, DoD, dan keputusan desain. |
 | 2026-12-13 | **Revisi save & komposisi pemain**: diputuskan **1 host + 6 guest = 7 total**; progress memakai **Opsi A**; save dipecah **dua file** mengikuti model *Remnant: From the Ashes* — `SG_Character` (level, souls, inventory, equipment, penampilan) dan `SG_World` (cerita, boss, bonfire, event, pintu, NPC). Ditambahkan tabel isi file, aturan per mode (solo/host/guest), alur load/save, jadwal save, penamaan slot + `SaveVersion` + backup, otoritas tulis, checklist DoD, troubleshooting save, dan deskripsi Fase 8. |
-| 2026-12-13 | **Fase 2 ditulis ulang step-by-step**: penjelasan jendela *Pick Parent Class* (COMMON vs ALL CLASSES), tabel parent class setiap aset, pembuatan Enum/Struct/Data Table, variabel + replikasi, dispatcher, `RecalculateReady`, RPC `ServerSetReady` (Run on Server) di komponen PlayerController, pemasangan GameMode lewat World Settings, kerangka gate, shell widget, SaveGame, serta jebakan pemula dan checklist. Ditambahkan `BP_Coop_PlayerController`, `CoopRules_B_S`, dan `EnemyScalingRow_B_S` ke peta aset. |
+| 2026-12-13 | **Fase 2 ditulis ulang step-by-step**: penjelasan jendela *Pick Parent Class* (COMMON vs ALL CLASSES), tabel parent class setiap aset, pembuatan Enum/Struct/Data Table, variabel + replikasi, dispatcher, `RecalculateReady`, RPC `ServerSetReady` (Run on Server) di komponen PlayerController, pemasangan GameMode lewat World Settings, kerangka gate, shell widget, SaveGame, serta jebakan pemula dan checklist. Ditambahkan `OnlineCoop_B_PC_From_SoulsTPS_class`, `CoopRules_B_S`, dan `EnemyScalingRow_B_S` ke peta aset. |
 | 2026-12-13 | **Naming aset data disesuaikan dengan pemilik proyek (konvensi suffix)**: Enum `CoopGateState_B_E`, Struct `CoopRules_B_S` dan `EnemyScalingRow_B_S`, Data Table `CoopRules_DT` (dan `EnemyScaling_DT` mengikuti pola); field struct `OrdinaryEnemies_HP_Multiplier` dan `BossEnemies_HP_Multiplier`. Semua referensi di dokumen (peta aset, Fase 2, Fase 5, checklist) ikut diperbarui, dan catatan konvensi prefix/suffix ditambahkan di 0.3. |
 | 2026-12-13 | Graph `RecalculateReady` di `OnlineCoop_GameStateBase_B_GSB` diisi via MCP: `Switch Has Authority → Set TotalCount → Set ReadyTemp(0) → For Each Loop`; `Loop Body → Cast To OnlineCoop_PlayerState_B_PS → Branch (bReady) → Set ReadyTemp = ReadyTemp + 1`; `Completed → Set ReadyCount`. Compile 0 error, aset disimpan. |
 | 2026-12-13 | Graph `ServerSetReady` di `CoopReady_B_A` diisi via MCP: `Get Owner → Cast To FIKIFOW_TPS_Souls_BP_PC → Get Player State → Cast To OnlineCoop_PlayerState_B_PS → Set bReady → Get Game State → Cast To OnlineCoop_GameStateBase_B_GSB → Call RecalculateReady`. Compile 0 error, disimpan. Cast memakai PlayerController proyek yang ada; komponen belum terpasang ke actor mana pun. |
