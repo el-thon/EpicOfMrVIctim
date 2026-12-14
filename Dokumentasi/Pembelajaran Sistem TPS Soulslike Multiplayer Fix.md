@@ -470,6 +470,8 @@ pawn remote tetap hemat tanpa bergantung pada `BeginPlay`.
 
 🔍 **CEK (uji nanti di PIE 2 pemain):** Di layar host, pawn guest tidak punya kamera aktif; di layar guest, pawn host tidak punya kamera aktif. Kamu tetap melihat karakter lain (mesh tetap dirender), hanya kamera/shadow-nya yang mati.
 
+ℹ️ **Bug kamera "mendekat ke model sendiri" saat pemain lain dekat:** `SpringArm` memakai `ProbeChannel = ECC_Camera` dan `bDoCollisionTest = true`. Capsule serta Mesh karakter memblok channel `Camera`, sehingga tubuh pemain lain yang berada di belakang kamera dianggap halangan → panjang arm ditekan. Perbaikannya: set **Collision Response ke `Camera` = `Ignore`** pada `Capsule` (`CollisionCylinder`, profile `Pawn`) dan `Mesh` (`CharacterMesh0`, profile `CharacterMesh`). `ProbeChannel` tetap `Camera`, jadi kamera masih menghindar dari dinding/lantai, tetapi tidak lagi tertarik oleh pemain lain.
+
 ℹ️ **Jangan hapus komponen Camera.** Kamera tetap harus ada untuk pemilik pawn. Yang dimatikan hanya salinan di pawn remote.
 
 ---
@@ -792,6 +794,7 @@ Setelah Fase A–E lolos:
 | 2026-12-14 | **D.1** diverifikasi via MCP: `IsRolling` sudah `Replicated`. Tidak ada perubahan graph; compile bersih. Fase D selesai. |
 | 2026-12-14 | **Perbaikan bug kamera first-person (host):** panggilan `SetLocalVisuals(false)` di `BeginPlay` dihapus (bisa berjalan setelah `Restarted`/`Possessed`), cabang `False` diisi `SetLocalVisuals(false)`, dan default komponen `Camera.bAutoActivate`/`Mesh.CastShadow` diset `false`. Compile bersih. |
 | 2026-12-14 | **Perbaikan client tidak bisa gerak / first person:** `Event Possessed` terbukti server-only, jadi event diganti **`Receive Restarted`** (server + owning client). Sebelum `Add Mapping Context` ditambahkan `Remove Mapping Context` agar tidak menumpuk saat repossess. Compile bersih. |
+| 2026-12-14 | **Perbaikan kamera tertarik oleh pemain lain:** Collision Response ke channel `Camera` diset `Ignore` pada `Capsule` dan `Mesh` karakter. `SpringArm.ProbeChannel` tetap `Camera` sehingga kamera masih menghindar dari dinding. Compile bersih. |
 
 ---
 
