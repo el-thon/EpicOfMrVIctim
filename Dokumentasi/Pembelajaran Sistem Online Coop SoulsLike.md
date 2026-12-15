@@ -1547,26 +1547,47 @@ session.
 
 ### Fase 4 — Perbaiki sistem yang sudah ada
 
-⚠️ **PERLU DIUBAH — `MrVictim_BP_C`:**
+> ✅ **Status (2026-12-14): SELESAI** untuk semua item yang sudah bisa dikerjakan.
+> Detail lengkap ada di **`Pembelajaran Sistem TPS Soulslike Multiplayer Fix.md`**
+> (A.2–A.4, Fase B, D.1–D.9).
 
-1. **Input hanya untuk pemilik.** Di `Event BeginPlay`, sebelum `Add Mapping Context`:
-   `Is Locally Controlled` → **True**: pasang `IMC_Default` + mulai `UpdateArmLength`;
-   **False**: lewati.
-2. **Kamera remote pawn.** Cabang False: `Set Active (false)` pada `SpringArm` dan
-   `Camera` (opsional).
-3. **Jangan `Add Movement Input` dari server.** Hanya dari input lokal.
-4. **Timer `FinishRoll`** saat ini `0.0`; samakan dengan durasi montage roll.
-5. **Dodge & serangan lewat Server RPC** (setelah stamina ada): client minta, server
-   memutar montage + validasi → terlihat semua pemain.
-6. **Shadow pawn remote** dimatikan (`Cast Shadow = false`) untuk menghemat GPU saat
-   7 pemain.
+| Item | Status | Implementasi aktual |
+|---|---|---|
+| Input hanya untuk pemilik | ✅ | `Event Receive Restarted` + `Is Locally Controlled` (bukan `BeginPlay`, bukan `Possessed`) |
+| Kamera pawn remote | ✅ | `SetLocalVisuals(false)`; default `SpringArm`/`Camera` nonaktif |
+| Jangan `Add Movement Input` dari server | ✅ | hanya di event `IA_Move` (client pemilik) |
+| Timer `FinishRoll` | ✅ | `Get Play Length`(montage) ÷ `RollPlayRate` |
+| Dodge lewat Server RPC | ✅ | `SRV_RequestRoll` → server memutar `MC_PlayRollMontage` |
+| Serangan lewat Server RPC | ⏳ | belum ada sistem serangan (Milestone 4); pola sama saat dibuat |
+| Shadow pawn remote | ✅ | `Cast Shadow = false` untuk pawn non-lokal |
+| `DebugPrinter_BP_A` | ✅ | sudah memakai `Is Valid` sebelum `PlayerRef` dipakai |
+| `Footsteps_ANotify` | ✅ | tetap lokal, tidak diubah |
 
-ℹ️ **`DebugPrinter_BP_A`:** aman lokal; pastikan `Get Player Pawn (0)` dicek `Is Valid`
-sebelum `SetText`.
+⚠️ **Koreksi penting dari uji 2 pemain:** `Event Possessed`/`Unpossessed` **hanya dipanggil di server**.
+Untuk client gunakan **`Event Receive Restarted`**. Setup input di `BeginPlay` juga tidak dapat diandalkan
+karena bisa berjalan sebelum pawn dipossess.
 
-ℹ️ **`Footsteps_ANotify`:** biarkan lokal; jangan multicast.
+ℹ️ Kalau kamu ingin mengulang manual untuk belajar, ikuti dokumen TPS fix di atas (bagian A.2, Fase B, dan D).
 
 ### Fase 5 — Scaling HP musuh (data-driven)
+
+> ✅ **Status (2026-12-14): fondasi selesai, integrasi ke musuh menunggu Milestone 6.**
+>
+> | Langkah | Status | Keterangan |
+> |---|---|---|
+> | 1. Data Table multiplier P1–P7 | ✅ | `EnemyScalingRow_DT` (7 baris) |
+> | 2. Komponen scaling | ✅ | `EnemyScaling_B_AC`: `BaseHealth`, `AppliedMultiplier`, `ScaledMaxHealth`, `bIsBoss`, fungsi `ApplyScaling(PlayerCount)` |
+> | 3. Panggil saat encounter | ⏳ | Belum ada musuh (Milestone 6) |
+> | 4. GameState saat jumlah pemain berubah | ✅ (hook) | `TotalCount` = RepNotify; dispatcher `OnTotalCountChanged`; `OnRep_TotalCount` memanggilnya; `RecalculateReady` memanggilnya setelah `Set TotalCount` |
+> | 5. `Round` + minimal 1 | ✅ | `Round(BaseHealth × Mult)` → `Max(..., 1)` |
+>
+> `ApplyScaling` berisi `Switch Has Authority` (server only), membuat row name `P<N>`,
+> membaca `EnemyScalingRow_DT`, memilih multiplier Boss/Normal berdasarkan `bIsBoss`,
+> lalu mengisi `AppliedMultiplier` dan `ScaledMaxHealth`. Saat musuh dibuat nanti:
+> pasang komponen ini, panggil `ApplyScaling` saat aggro/encounter, dan bind ke
+> `GameState.OnTotalCountChanged` (server) untuk rescale.
+> Untuk musuh yang sedang fight, jaga persentase HP saat rescale (1.10 nomor 6) — dilakukan
+> di komponen HP musuh, bukan di komponen scaling ini.
 
 ✅ **KERJAKAN:**
 
@@ -1587,6 +1608,19 @@ sebelum `SetText`.
 N=2 → normal 120%, boss 200%. Matikan satu client → HP menyesuaikan (jika belum fight).
 
 ### Fase 6 — Gate "Waiting for Other Player"
+
+> ✅ **Status (2026-12-14): inti sudah dikerjakan via MCP; belum diuji PIE.**
+>
+> | Langkah | Status | Implementasi |
+> |---|---|---|
+> | 1. `bReady` Replicated | ✅ | `OnlineCoop_PlayerState_B_PS.bReady` |
+> | 2. `ServerSetReady(bool)` | ✅ | `CoopReady_B_AC` (`RunOnServer`, Reliable); validasi dekat gate/hidup belum |
+> | 3. `ReadyCount`/`TotalCount` + `GateState` | ✅ | `RecalculateReady` sekarang menghitung `GateState`: `Open` jika `TotalCount > 0 && ReadyCount >= TotalCount`, `Counting` jika ada yang siap, selain itu `Closed` |
+> | 4. Gate overlap → RPC → buka gate | ✅ (disederhanakan) | `CoopGate_B_A`: `Box_Gate Begin/EndOverlap` (server) → `CoopReady.ServerSetReady(true/false)` → `RecalculateReady` → jika `GateState = Open`: `Box_Gate` collision off + `MC_GateOpened` |
+> | 5. Teks `Waiting for other player {n}/{total}` | ✅ | `CoopMenuWaiting_UI_WB`: bind `OnReadyChanged` & `OnTotalCountChanged` → `UpdateWaiting` → `Set Text_Waiting` |
+> | 6. Reset `bReady` saat batal / pindah level | ✅ sebagian | Keluar dari box → `bReady = false`; pindah level membuat `PlayerState` baru |
+>
+> ℹ️ **Penyederhanaan:** belum ada prompt "tekan E untuk siap" dan belum ada travel/teleport/VFX. Pemain otomatis siap saat berdiri di dalam volume gate. `MC_GateOpened` saat ini mematikan collision gate di semua mesin; efek visual bisa ditambahkan nanti.
 
 ✅ **KERJAKAN:**
 
@@ -1892,4 +1926,8 @@ karena hanya fondasi dan tidak merusak single-player.
 | 2026-12-13 | **Naming aset data disesuaikan dengan pemilik proyek (konvensi suffix)**: Enum `CoopGateState_B_E`, Struct `CoopRules_B_S` dan `EnemyScalingRow_B_S`, Data Table `CoopRules_DT` (dan `EnemyScaling_DT` mengikuti pola); field struct `OrdinaryEnemies_HP_Multiplier` dan `BossEnemies_HP_Multiplier`. Semua referensi di dokumen (peta aset, Fase 2, Fase 5, checklist) ikut diperbarui, dan catatan konvensi prefix/suffix ditambahkan di 0.3. |
 | 2026-12-13 | Graph `RecalculateReady` di `OnlineCoop_GameStateBase_B_GSB` diisi via MCP: `Switch Has Authority → Set TotalCount → Set ReadyTemp(0) → For Each Loop`; `Loop Body → Cast To OnlineCoop_PlayerState_B_PS → Branch (bReady) → Set ReadyTemp = ReadyTemp + 1`; `Completed → Set ReadyCount`. Compile 0 error, aset disimpan. |
 | 2026-12-13 | Graph `ServerSetReady` di `CoopReady_B_A` diisi via MCP: `Get Owner → Cast To FIKIFOW_TPS_Souls_BP_PC → Get Player State → Cast To OnlineCoop_PlayerState_B_PS → Set bReady → Get Game State → Cast To OnlineCoop_GameStateBase_B_GSB → Call RecalculateReady`. Compile 0 error, disimpan. Cast memakai PlayerController proyek yang ada; komponen belum terpasang ke actor mana pun. |
+| 2026-12-14 | **2.11 diperbarui untuk UI Widget Blueprint UE 5.9**: dialog *Pick Parent Class* → pilih `User Widget`; widget baru tidak otomatis punya `Canvas Panel`; tabel panel Designer; langkah Is Variable. `CoopMenu_UI_WB` diisi `Canvas → VerticalBox → Button_Solo/Host/Join, Text_Status, VerticalBox_Results`; `CoopMenuRow_UI_WB` dan `CoopMenuWaiting_UI_WB` dibuat. |
+| 2026-12-14 | **Fase 4 ditandai selesai**: input hanya pemilik, kamera/shadow pawn remote, movement input lokal, timer roll, dan dodge Server RPC dikerjakan lewat `Pembelajaran Sistem TPS Soulslike Multiplayer Fix.md`. `Event Possessed` dikoreksi menjadi `Receive Restarted` (Possessed server-only). |
+| 2026-12-14 | **Fase 5 (fondasi)** via MCP: `EnemyScaling_B_AC` diberi variabel `BaseHealth`/`AppliedMultiplier`/`ScaledMaxHealth`/`bIsBoss` dan fungsi `ApplyScaling(PlayerCount)` (server-only, baca `EnemyScalingRow_DT`, `Round` + minimal 1). GameState: `TotalCount` jadi RepNotify, dispatcher `OnTotalCountChanged`, dipanggil dari `OnRep_TotalCount` dan setelah `Set TotalCount` di `RecalculateReady`. Integrasi ke musuh menunggu Milestone 6. |
+| 2026-12-14 | **Fase 6 (inti)** via MCP: `GateState` dihitung di `RecalculateReady` (Open/Counting/Closed) + `OnReadyChanged` dipanggil manual di server; `CoopGate_B_A` memakai `Box_Gate Begin/EndOverlap` (server) untuk `ServerSetReady` lalu membuka collision gate via `MC_GateOpened`; `CoopMenuWaiting_UI_WB` meng-update teks dari dispatcher `OnReadyChanged`/`OnTotalCountChanged`. Compile bersih, aset disimpan. Belum diuji PIE; prompt E-press dan travel belum dibuat. |
 
