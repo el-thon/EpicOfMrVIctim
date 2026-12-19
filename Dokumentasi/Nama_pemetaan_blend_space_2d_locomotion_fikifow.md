@@ -2,7 +2,7 @@
 
 Dokumen ini berisi pemetaan titik koordinat pada **Blend Space 2D** beserta terjemahan nama file ke Bahasa Indonesia (menggunakan format tanpa spasi/`_` agar aman dan rapi saat di-import ke Unreal Engine 5.9).
 
----
+----
 
 ## 1. Kategori Idle (Baris Speed = `0`)
 Semua titik pada baris `Speed = 0` (dari sudut `-180°` hingga `+180°`) menggunakan satu animasi yang sama:
