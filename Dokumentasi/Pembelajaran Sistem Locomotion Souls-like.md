@@ -458,48 +458,12 @@ Get IsWalking ──► NOT Boolean ──► Branch.Condition
 5. ⚠️ **Jangan membuat node `Set IsWalking` di bagian Sprint.** Kalau ada node `Set IsWalking`
    dengan pin `execute` kosong, **hapus** — itu penyebab warning *"was pruned because its Exec pin
    is not connected"*. Yang benar di `Completed` adalah **`Set IsSprinting (false)`**.
-5b. **Kamera mundur halus saat Sprint Full (interpolasi)** — sudah dipasang lewat MCP.
+5b. **Jarak kamera saat lari dan full sprint**
 
-> Sebelumnya kamera langsung loncat 320→450. Sekarang bergerak halus ±0,3 detik memakai
-> **timer + `FInterpTo`** — tanpa `Event Tick`.
-
-**a. Buat 3 variabel** (My Blueprint → VARIABLES → **+**, kategori `Camera`, tipe **Float**):
-`ArmLengthCurrent`, `ArmLengthTarget`, dan `BaseArmLength` (dibaca sekali dari komponen SpringArm
-di BeginPlay — lihat d).
-
-**b. Buat fungsi `UpdateArmLength`** (My Blueprint → FUNCTIONS → **+**, nama persis `UpdateArmLength`):
-
-1. `Get ArmLengthCurrent` → pin `Current` milik **`FInterpTo`**; `Get ArmLengthTarget` → pin `Target`.
-   Isi `DeltaTime = 0.05`, `InterpSpeed = 15`.
-2. `FInterpTo.ReturnValue` → pin `ArmLengthCurrent` milik **`Set ArmLengthCurrent`**.
-3. ReturnValue yang sama → pin `TargetArmLength` milik **`Set Target Arm Length`**
-   (pin `self` ← `Get SpringArm`).
-4. **`NearlyEqual (Float)`**: A = ReturnValue `FInterpTo`, B = `Get ArmLengthTarget`,
-   `ErrorTolerance = 1.0` → `Branch.Condition`. `Branch.then` → **`Clear Timer by Function Name`**
-   (`FunctionName = UpdateArmLength`). Ini yang menghentikan timer setelah sampai target.
-   Exec: entry → `Set ArmLengthCurrent` → `Set Target Arm Length` → `Branch` → `Clear Timer...`.
-
-**c. Jalur Sprint** (ganti node Set Target Arm Length langsung):
-
-- `SetIsSprinting(true).then` → `Set ArmLengthTarget (450)` → **`Set Timer by Function Name`**
-  (`FunctionName = UpdateArmLength`, `Time = 0.05`, `bLooping ✓`)
-- `SetIsSprinting(false).then` → `Set ArmLengthTarget` ← `Get BaseArmLength` → timer yang sama
-
-**d. Inisialisasi di BeginPlay** (setelah `Add Mapping Context`) — base diambil dari komponen,
-bukan angka ketik:
-
-1. `Get Target Arm Length` (pin `self` ← `Get SpringArm`) → **`Set BaseArmLength`**.
-   Dibaca **sekali** di sini, sebelum interpolasi mengubah nilai komponen.
-2. `Set ArmLengthCurrent` ← `Get BaseArmLength` → `Set ArmLengthTarget` ← `Get BaseArmLength` →
-   `Set Target Arm Length` ← `Get BaseArmLength` (pin `self` ← `Get SpringArm`).
-
-Exec: `Add Mapping Context.then` → `Set BaseArmLength` → `Set ArmLengthCurrent` →
-`Set ArmLengthTarget` → `Set Target Arm Length`.
-
-> Mengubah base sekarang cukup di **komponen SpringArm → Details → Target Arm Length**. Jalur
-> `Completed` juga membaca `Get BaseArmLength`, jadi tidak perlu mengubah node di mana pun lagi.
-
-> Mau lebih cepat/lambat? Ubah **`InterpSpeed`** di node `FInterpTo` (makin besar makin cepat).
+- Di `MrVictim_BP_C`, buka **Components → SpringArm → Details**. `Target Arm Length` memakai jarak dasar **200 cm** untuk idle, lari biasa, dan full sprint.
+- Di bagian **Lag**, matikan **Enable Camera Lag** supaya kamera mengikuti posisi karakter saat berakselerasi. **Enable Camera Rotation Lag** menghaluskan putaran, dan **Do Collision Test** menyesuaikan kamera ketika terhalang.
+- Di **My Blueprint → Functions → OnRep_IsSprinting**, jalur sprint memperbarui `ApplyLocomotionSpeed` dan `LocomotionPlayRate`. Pada graph lama, putus jalur yang menyetel `ArmLengthTarget` dan memasang timer `UpdateArmLength` untuk sprint.
+- Uji di `Basic` pada area terbuka. Bandingkan jarak kamera saat idle, lari dengan WASD, sprint dengan menahan Space, dan setelah Space dilepas.
 
 > **Bagian B — di node `EnhancedInputAction IA_Move` (poin 6–7), BUKAN di `IA_Sprint`**
 
@@ -564,8 +528,7 @@ Nanti setelah Langkah 11: roll sambil menahan WASD → karakter tidak meluncur.
 | **Walk** | EventGraph jalur `IA_Walk Started` → `Set Max Walk Speed` | **110** |
 | **Sprint Biasa** (WASD) | `IA_Walk Completed` + `IA_Sprint Completed` (dua node, samakan) dan **Class Defaults** CharMove → `Max Walk Speed` | **510** |
 | **Sprint Full** (WASD + Space) | `IA_Sprint Triggered` → `Set Max Walk Speed` | **700** |
-| Kamera normal | Komponen **SpringArm** → Details → `Target Arm Length` (**satu-satunya tempat** — BeginPlay membacanya ke `BaseArmLength`, jalur `Completed` memakainya) | **200** |
-| Kamera Sprint Full | Target `450` di jalur `Triggered`, dicapai lewat timer `UpdateArmLength` | **450** |
+| Kamera idle, lari, dan full sprint | Komponen **SpringArm** → Details → `Target Arm Length` | **200** |
 
 **Kecepatan animasi (kaki):**
 
@@ -1202,7 +1165,7 @@ daripada puluhan state transition.
 - [ ] `IA_Walk`, `IA_Sprint`, `IA_Dodge`, `IA_Jump` terdaftar di `IMC_Default`.
 - [ ] Hold = Sprint, Tap = Roll, threshold sama `0.2`.
 - [ ] Speed **Walk 110** / Sprint Biasa 510 / Sprint Full 700 sesuai sample Blend Space (sample Walk 110, Run 510).
-- [ ] Kamera Sprint Full mundur halus: target 450 (Triggered) / base dari **komponen SpringArm** (BeginPlay membaca sekali ke `BaseArmLength`; Completed memakainya) via fungsi `UpdateArmLength` (timer 0.05s + `FInterpTo`, berhenti saat `NearlyEqual`).
+- [ ] Jarak kamera di area terbuka tetap sama saat idle, lari biasa, full sprint, dan setelah sprint.
 - [ ] Walk: `Set Max Walk Speed` di `IA_Walk → Started` = **110** (sama dengan sample Walk).
 - [ ] `IsWalking` blokir Sprint; `IsSprinting` izinkan Jump; `IsRolling` blokir Move.
 - [ ] `AM_Roll` diputar via Slot dan `FinishRoll` mengembalikan `IsRolling=false`.
@@ -1220,6 +1183,7 @@ daripada puluhan state transition.
 
 | Tanggal | Milestone | Perubahan |
 |---|---|---|
+| 2026-12-31 | 3 | Kamera memakai jarak SpringArm tetap pada branch `HP_MN_STA_Bleeding`. `OnRep_IsSprinting` memperbarui gerak dan play rate, sementara `Enable Camera Lag` dimatikan. |
 | 2026-12-07 | 2 | Dokumen dibuat dengan desain locomotion Souls-like. |
 | 2026-12-07 | 2 | **Ditulis ulang agar jelas:** tutorial dipisah menjadi **BAGIAN 1 (Langkah 1–12, ✅ KERJAKAN)**, INFO dipindah ke **BAGIAN 2**, troubleshooting ke **BAGIAN 3**, checklist ke **BAGIAN 4**. Ditambahkan legenda label dan peta jalan 12 langkah. |
 | 2026-12-07 | 2 | **Langkah 1B ditambahkan & diterapkan via MCP:** animasi FIKIFOW punya root bone berjalan (Y 0→1287) dengan Enable Root Motion mati, menyebabkan teleport di preview Blend Space. Bulk set **Force Root Lock = True** pada 13 animasi + Loop True untuk Idle/Walk/Run, Loop False untuk Jump/Roll. |
